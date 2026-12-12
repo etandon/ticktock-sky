@@ -26,14 +26,14 @@ val requireReleaseSigning = (project.findProperty("requireReleaseSigning") as? S
 
 android {
     namespace = "com.ticktocksky.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.ticktocksky.app"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 6
-        versionName = "2.1.1"
+        targetSdk = 36
+        versionCode = 7
+        versionName = "2.1.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

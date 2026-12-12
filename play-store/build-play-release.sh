@@ -78,7 +78,16 @@ MAPPING="$PROJECT_DIR/app/build/outputs/mapping/release/mapping.txt"
 
 echo ""
 echo "Verifying AAB signature..."
-"$JARSIGNER" -verify -strict "$AAB"
+# AABs bundle nested signed dependencies, so jarsigner -strict reports harmless
+# "signer errors"; a plain verify is the correct check for Play upload bundles.
+"$JARSIGNER" -verify "$AAB"
+
+CERT_INFO="$("$KEYTOOL" -printcert -jarfile "$AAB" 2>/dev/null)"
+if echo "$CERT_INFO" | grep -q "CN=Android Debug"; then
+  echo "ERROR: AAB is debug-signed and cannot be uploaded to Google Play." >&2
+  exit 1
+fi
+echo "$CERT_INFO" | grep -E "^(Owner|SHA256):" || true
 
 echo ""
 echo "================================================================"

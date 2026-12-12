@@ -38,9 +38,9 @@ WHY PARENTS & TEACHERS LOVE TICKTOCK SKY
 Celebrate real learning with Pip's Firefly Jar, collectible owl hats, high-contrast palettes, and synthesized marimba chimes — all offline, calm, and joyful.
 ```
 
-- **Release Notes (`v2.1.1`, 418 / 500 chars):**
+- **Release Notes (`v2.1.2`, 418 / 500 chars):**
 ```text
-Welcome to TickTock Sky v2.1.1!
+Welcome to TickTock Sky v2.1.2!
 • Interactive geared analog clock with 5 Montessori learning stages
 • Magic Peek X-Ray hour zones, gears, and 5-minute skip arcs
 • Infinite Story Quests, Elapsed Time challenges & Smart Mistake Review
@@ -67,7 +67,8 @@ Welcome to TickTock Sky v2.1.1!
 ## 3. App Content Declarations (Exact Play Console Answers)
 
 ### Privacy Policy
-- Upload `play-store/privacy-policy.html` to a public HTTPS URL (e.g., GitHub Pages — instructions in `PLAY_CONSOLE_CHECKLIST.md`) and paste that HTTPS URL here.
+- **Live public HTTPS URL (paste this into Play Console):** `https://etandon-coatue.github.io/ticktock-sky-privacy/`
+- Source of truth: `play-store/privacy-policy.html`, published from the public repo `etandon-coatue/ticktock-sky-privacy` via GitHub Pages.
 - Also available offline inside the app under **Parent Corner → Privacy Policy & Child Safety**.
 
 ### App Access

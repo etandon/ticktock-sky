@@ -1,4 +1,4 @@
-# Google Play Store Publishing Checklist — TickTock Sky (`v2.1.1`)
+# Google Play Store Publishing Checklist — TickTock Sky (`v2.1.2`)
 
 Everything in the codebase, build pipeline, privacy compliance, and store artwork is ready. Follow these steps to publish `com.ticktocksky.app` in Google Play Console.
 
@@ -30,16 +30,13 @@ What this script does:
 
 Google Play Families Policy **requires a live public HTTPS Privacy Policy URL** (not a private repo link or PDF).
 
-Because `etandon-coatue/experimental` is currently a **private** repository, publish `ticktock-sky/play-store/privacy-policy.html` using any free static host:
+**DONE — the policy is already published and live:**
 
-- **Option A — GitHub Pages (free, fastest):**
-  1. Create a tiny public GitHub repo named `ticktock-sky-site` (or `ticktock-sky-privacy`).
-  2. Copy `ticktock-sky/play-store/privacy-policy.html` into that repo as `index.html` and push to `main`.
-  3. Enable **Settings → Pages → Deploy from branch (`main` / `/root`)**.
-  4. Your public HTTPS URL will be `https://<your-github-username>.github.io/ticktock-sky-site/`.
-- **Option B — Cloudflare Pages / Netlify Drop:** Drag-and-drop a folder containing `privacy-policy.html` renamed to `index.html` to get an instant `https://*.pages.dev` or `https://*.netlify.app` URL.
+**`https://etandon-coatue.github.io/ticktock-sky-privacy/`**
 
-Verify the URL loads publicly in an incognito browser before pasting it into Play Console.
+It is served from the public repo [`etandon-coatue/ticktock-sky-privacy`](https://github.com/etandon-coatue/ticktock-sky-privacy) via GitHub Pages. Verified with a public `HTTP 200` request.
+
+To update the policy later, edit this repo's `play-store/privacy-policy.html`, copy it into the public repo as `index.html`, and push to `main`; GitHub Pages redeploys automatically (usually within a minute).
 
 ---
 
@@ -88,7 +85,8 @@ Use the pre-written answers in `play-store/STORE_LISTING.md`:
 5. Click **Next → Save → Send changes for review**.
 
 ### Pre-Flight Verification Already Completed
-- `targetSdk = 35` (Android 15 — meets Google Play 2025/2026 requirement)
+- `targetSdk = 36` / `compileSdk = 36` (Android 16 — required for new apps on Google Play since August 31, 2026)
+- `versionCode = 7`, `versionName = "2.1.2"`
 - `minSdk = 26` (Android 8.0+)
 - Zero network permissions (`INTERNET` absent), zero `AD_ID`, zero third-party tracking SDKs
 - 16 KB page-size ELF alignment verified (`PT_LOAD p_align = 16384` on `arm64-v8a` & `x86_64`)
