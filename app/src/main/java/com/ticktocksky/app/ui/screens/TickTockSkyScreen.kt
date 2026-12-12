@@ -76,6 +76,7 @@ import com.ticktocksky.app.ui.components.GearedAnalogClock
 import com.ticktocksky.app.ui.components.LivingSkyBackdrop
 import com.ticktocksky.app.ui.components.ParentCornerSheet
 import com.ticktocksky.app.ui.components.PipOwlRoost
+import com.ticktocksky.app.ui.components.PipRoostSize
 import com.ticktocksky.app.ui.components.ToyboxSheet
 import com.ticktocksky.app.ui.icons.AppIcons
 import com.ticktocksky.app.ui.theme.ClockPalettes
@@ -117,7 +118,9 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
         // 1. Living Dawn-to-Night Procedural Sky Backdrop
         LivingSkyBackdrop(totalMinutes = state.totalMinutes)
 
-        // 2. Responsive Foreground Stage (Portrait single-column OR Landscape/Tablet two-pane!)
+        // 2. UX-1 True Responsive Architecture:
+        //    - Two-pane ONLY in landscape (maxWidth > maxHeight)
+        //    - Centered single-column hero stage on phones AND Tablet Portrait (800x1280dp)!
         BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
@@ -125,25 +128,32 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 .navigationBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            val isLandscapeOrTablet = maxWidth > maxHeight || maxWidth >= 600.dp
-            val compactPip = maxHeight < 660.dp || isLandscapeOrTablet
+            val isLandscape = maxWidth > maxHeight
+            val isLargeTablet = minOf(maxWidth, maxHeight) >= 600.dp
+            val isCompactLandscape = isLandscape && maxWidth < 740.dp
+            val pipRoostSize = when {
+                isLargeTablet -> PipRoostSize.LARGE
+                maxHeight < 520.dp -> PipRoostSize.COMPACT
+                maxHeight < 660.dp -> PipRoostSize.COMPACT
+                else -> PipRoostSize.STANDARD
+            }
             val isClockDraggable = state.mode == AppMode.EXPLORE ||
                 state.currentQuest?.type == QuestType.SET_CLOCK ||
                 state.currentQuest?.type == QuestType.ADJUST_CLOCK
 
-            if (isLandscapeOrTablet) {
+            if (isLandscape) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isLargeTablet) 20.dp else 10.dp),
                     modifier = Modifier.fillMaxSize()
                 ) {
-                    // Left Pane: Full-height interactive centerpiece clock
+                    // Left Pane: Full-height centerpiece clock with clean vertical breathing room
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .weight(1.05f)
+                            .weight(if (isCompactLandscape) 0.92f else 1.04f)
                             .fillMaxSize()
-                            .padding(vertical = 4.dp)
+                            .padding(vertical = if (isLargeTablet) 14.dp else 8.dp, horizontal = 4.dp)
                     ) {
                         GearedAnalogClock(
                             totalMinutes = state.totalMinutes,
@@ -153,6 +163,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                             use24HourFormat = state.use24HourFormat,
                             isDragging = state.isDragging,
                             isInteractive = isClockDraggable,
+                            showFirstDragCue = isClockDraggable && !state.hasDraggedOnce,
                             magicPeekEnabled = state.magicPeekEnabled,
                             highlightHourZone = state.activeHighlightHourZone,
                             highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
@@ -170,18 +181,17 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                         )
                     }
 
-                    // Right Pane: Top Nav, Pip, Banner/Chip, Toast & Bottom Dock
+                    // Right Pane: Top Nav anchored cleanly; Pip + Context + Dock grouped in balanced vertical rhythm (zero dead void!)
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
-                            .weight(0.95f)
+                            .weight(if (isCompactLandscape) 1.08f else 0.96f)
                             .fillMaxSize()
-                            .padding(vertical = 2.dp)
+                            .padding(vertical = if (isLargeTablet) 10.dp else 2.dp, horizontal = if (isLargeTablet) 12.dp else 0.dp)
                     ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
                         ) {
                             TopNavigationBar(
                                 state = state,
@@ -191,27 +201,41 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                                 onParentGateUnlocked = { viewModel.openParentCorner(true) },
                                 onParentShortTap = { parentHintBanner = true }
                             )
-                            AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
-                                Surface(
-                                    shape = RoundedCornerShape(14.dp),
-                                    color = Color(0xEE1C2A44),
-                                    modifier = Modifier.padding(top = 4.dp)
-                                ) {
-                                    Text(
-                                        text = "Hold Lock for 3s to open Parent Corner",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                                    )
-                                }
+                        }
+
+                        AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = Color(0xEE1C2A44),
+                                modifier = Modifier.padding(top = 4.dp)
+                            ) {
+                                Text(
+                                    text = "Hold Lock for 3s to open Parent Corner",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color.White,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                )
                             }
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(
+                                space = if (isLargeTablet) 18.dp else 8.dp,
+                                alignment = Alignment.CenterVertically
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .widthIn(max = 460.dp)
+                                .fillMaxWidth()
+                        ) {
                             PipOwlRoost(
                                 totalMinutes = state.totalMinutes,
                                 hat = state.selectedHat,
                                 isCelebrating = state.isCelebrating,
                                 wiggleCounter = state.pipWiggleCounter,
                                 onTapPip = viewModel::onPipTapped,
-                                compact = true
+                                roostSize = pipRoostSize
                             )
                             if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
                                 StoryQuestBanner(
@@ -225,12 +249,6 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                                     onToggleLiveNow = viewModel::toggleLiveNowMode
                                 )
                             }
-                        }
-
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
                             UnlockToastBanner(state = state, onTap = viewModel::onUnlockToastTapped)
                             BottomActionDock(
                                 state = state,
@@ -246,18 +264,24 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                     }
                 }
             } else {
+                // Portrait (Phones + Tablet Portrait 800x1280dp): Serene centered single-column stage!
+                val chromeMaxWidth = if (isLargeTablet) 580.dp else 520.dp
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxSize()
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = if (isLargeTablet) 18.dp else 0.dp, vertical = if (isLargeTablet) 10.dp else 0.dp)
                 ) {
-                    TopNavigationBar(
-                        state = state,
-                        onSelectMode = viewModel::setMode,
-                        onOpenToybox = { viewModel.openToybox(true) },
-                        onToggleMute = viewModel::toggleMuteAll,
-                        onParentGateUnlocked = { viewModel.openParentCorner(true) },
-                        onParentShortTap = { parentHintBanner = true }
-                    )
+                    Box(modifier = Modifier.widthIn(max = chromeMaxWidth).fillMaxWidth()) {
+                        TopNavigationBar(
+                            state = state,
+                            onSelectMode = viewModel::setMode,
+                            onOpenToybox = { viewModel.openToybox(true) },
+                            onToggleMute = viewModel::toggleMuteAll,
+                            onParentGateUnlocked = { viewModel.openParentCorner(true) },
+                            onParentShortTap = { parentHintBanner = true }
+                        )
+                    }
 
                     AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
                         Surface(
@@ -274,7 +298,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                         }
                     }
 
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(if (isLargeTablet) 10.dp else 2.dp))
 
                     PipOwlRoost(
                         totalMinutes = state.totalMinutes,
@@ -282,28 +306,31 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                         isCelebrating = state.isCelebrating,
                         wiggleCounter = state.pipWiggleCounter,
                         onTapPip = viewModel::onPipTapped,
-                        compact = compactPip
+                        roostSize = pipRoostSize
                     )
 
-                    if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
-                        StoryQuestBanner(
-                            state = state,
-                            onReplayVoice = viewModel::speakCurrentTimeOrPrompt
-                        )
-                    } else {
-                        ExploreStatusChip(
-                            state = state,
-                            onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
-                            onToggleLiveNow = viewModel::toggleLiveNowMode
-                        )
+                    Box(modifier = Modifier.widthIn(max = chromeMaxWidth).fillMaxWidth()) {
+                        if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
+                            StoryQuestBanner(
+                                state = state,
+                                onReplayVoice = viewModel::speakCurrentTimeOrPrompt
+                            )
+                        } else {
+                            ExploreStatusChip(
+                                state = state,
+                                onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                                onToggleLiveNow = viewModel::toggleLiveNowMode
+                            )
+                        }
                     }
 
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
+                            .widthIn(max = if (isLargeTablet) 640.dp else 520.dp)
                             .fillMaxWidth()
-                            .padding(vertical = 2.dp)
+                            .padding(vertical = if (isLargeTablet) 12.dp else 2.dp)
                     ) {
                         GearedAnalogClock(
                             totalMinutes = state.totalMinutes,
@@ -313,6 +340,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                             use24HourFormat = state.use24HourFormat,
                             isDragging = state.isDragging,
                             isInteractive = isClockDraggable,
+                            showFirstDragCue = isClockDraggable && !state.hasDraggedOnce,
                             magicPeekEnabled = state.magicPeekEnabled,
                             highlightHourZone = state.activeHighlightHourZone,
                             highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
@@ -332,16 +360,18 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
 
                     UnlockToastBanner(state = state, onTap = viewModel::onUnlockToastTapped)
 
-                    BottomActionDock(
-                        state = state,
-                        onToggleMagicPeek = viewModel::toggleMagicPeek,
-                        onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
-                        onCheckQuest = viewModel::checkQuestAnswer,
-                        onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
-                        onAdjustReadHour = viewModel::adjustReadGuessHour,
-                        onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
-                        onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
-                    )
+                    Box(modifier = Modifier.widthIn(max = chromeMaxWidth).fillMaxWidth()) {
+                        BottomActionDock(
+                            state = state,
+                            onToggleMagicPeek = viewModel::toggleMagicPeek,
+                            onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                            onCheckQuest = viewModel::checkQuestAnswer,
+                            onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
+                            onAdjustReadHour = viewModel::adjustReadGuessHour,
+                            onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
+                            onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
+                        )
+                    }
                 }
             }
         }
@@ -436,19 +466,19 @@ private fun TopNavigationBar(
 ) {
     val fontScale = LocalDensity.current.fontScale
     BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-        val compactMode = maxWidth < 360.dp || fontScale >= 1.25f
+        val compactMode = maxWidth < 375.dp || fontScale >= 1.2f
+        val tightLandscape = maxWidth < 335.dp
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier.fillMaxWidth()
         ) {
-            // Explore / Quests Segmented Switch (strictly >= 48dp touch height, zero 360dp overflow!)
+            // Explore / Quests Segmented Switch (strictly >= 48dp touch height, zero truncation on 640x360dp!)
             Surface(
                 shape = RoundedCornerShape(26.dp),
                 color = Color(0xF2FFFDF6),
-                shadowElevation = 3.dp,
-                modifier = Modifier.weight(1f, fill = false)
+                shadowElevation = 3.dp
             ) {
                 Row(modifier = Modifier.padding(2.dp)) {
                     ModeTabPill(
@@ -456,6 +486,7 @@ private fun TopNavigationBar(
                         icon = AppIcons.Explore,
                         selected = state.mode == AppMode.EXPLORE,
                         compact = compactMode,
+                        tight = tightLandscape,
                         onClick = { onSelectMode(AppMode.EXPLORE) }
                     )
                     Spacer(Modifier.width(2.dp))
@@ -464,16 +495,17 @@ private fun TopNavigationBar(
                         icon = AppIcons.Sparkle,
                         selected = state.mode == AppMode.STORY_QUEST,
                         compact = compactMode,
+                        tight = tightLandscape,
                         onClick = { onSelectMode(AppMode.STORY_QUEST) }
                     )
                 }
             }
 
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(if (tightLandscape) 3.dp else 6.dp))
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (tightLandscape) 3.dp else 4.dp)
             ) {
                 // Stars & Toybox Button (48dp touch height)
                 Surface(
@@ -488,19 +520,19 @@ private fun TopNavigationBar(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = if (compactMode) 8.dp else 10.dp)
+                        modifier = Modifier.padding(horizontal = if (tightLandscape) 6.dp else if (compactMode) 8.dp else 10.dp)
                     ) {
                         Icon(
                             imageVector = AppIcons.Star,
                             contentDescription = null,
                             tint = Color(0xFFC47A00),
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(if (tightLandscape) 15.dp else 18.dp)
                         )
                         Spacer(Modifier.width(2.dp))
                         Text(
                             text = "${state.totalStars}",
                             style = MaterialTheme.typography.titleMedium.copy(
-                                fontSize = if (compactMode) 14.sp else 16.sp
+                                fontSize = if (tightLandscape) 13.sp else if (compactMode) 14.sp else 16.sp
                             ),
                             color = Color(0xFF4A2E00),
                             maxLines = 1,
@@ -556,6 +588,7 @@ private fun ModeTabPill(
     icon: ImageVector,
     selected: Boolean,
     compact: Boolean,
+    tight: Boolean = false,
     onClick: () -> Unit
 ) {
     Row(
@@ -569,24 +602,23 @@ private fun ModeTabPill(
                 this.role = Role.Tab
                 this.selected = selected
             }
-            .padding(horizontal = if (compact) 8.dp else 11.dp, vertical = 6.dp)
+            .padding(horizontal = if (tight) 6.dp else if (compact) 8.dp else 11.dp, vertical = 6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) Color.White else Color(0xFF3E4B63),
-            modifier = Modifier.size(16.dp)
+            modifier = Modifier.size(if (tight) 14.dp else 16.dp)
         )
-        Spacer(Modifier.width(4.dp))
+        Spacer(Modifier.width(if (tight) 3.dp else 4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = if (compact) 12.sp else 14.sp
+                fontSize = if (tight) 11.5.sp else if (compact) 12.sp else 14.sp
             ),
             color = if (selected) Color.White else Color(0xFF2B3A54),
             maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis
+            softWrap = false
         )
     }
 }
@@ -820,13 +852,34 @@ private fun StoryQuestBanner(
             }
             Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "${quest.emoji}  ${quest.title}  •  ${state.activeStage.shortTitle}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF0A6C7A),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "${quest.emoji}  ${quest.title}  •  ${state.activeStage.shortTitle}",
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                        color = Color(0xFF0A6C7A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    // UX-4: Calm visual star-mastery pips toward stage completion
+                    val stageDone = state.stageCompletedCount(state.activeStage)
+                    val stageTotal = state.stageTotalCount(state.activeStage).coerceIn(1, 6)
+                    Spacer(Modifier.width(6.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        for (i in 0 until stageTotal) {
+                            Box(
+                                modifier = Modifier
+                                    .size(7.dp)
+                                    .clip(CircleShape)
+                                    .background(if (i < stageDone) Color(0xFFD98A00) else Color(0xFFD3DFDE))
+                            )
+                        }
+                    }
+                }
                 Text(
                     text = feedback?.headline ?: quest.prompt,
                     style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),

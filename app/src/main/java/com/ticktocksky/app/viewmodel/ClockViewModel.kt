@@ -57,6 +57,7 @@ data class ClockUiState(
     val activeStage: SkillStage = SkillStage.STAGE_1_HOURS,
     val pendingStagePromotion: SkillStage? = null,
     val isDragging: Boolean = false,
+    val hasDraggedOnce: Boolean = false,
     val magicPeekEnabled: Boolean = true,
     val showDigitalBridge: Boolean = true,
     val use24HourFormat: Boolean = false,
@@ -366,7 +367,7 @@ class ClockViewModel(
         }
         val state = _uiState.value
         lastSnapBucket = ClockMath.snapBucketIndex(state.totalMinutes, state.activeStage.snapMinutes)
-        _uiState.update { it.copy(isDragging = true, isLiveNowMode = false) }
+        _uiState.update { it.copy(isDragging = true, hasDraggedOnce = true, isLiveNowMode = false) }
     }
 
     fun onClockDragEnd() {

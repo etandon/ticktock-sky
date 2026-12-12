@@ -23,6 +23,7 @@ class TickTockSkyUiTest {
     fun coldStart_showsInteractiveSkyClockAndControls() {
         composeRule.onNodeWithText("Play").assertIsDisplayed()
         composeRule.onNodeWithText("Quests").assertIsDisplayed()
+        composeRule.onNodeWithText("Now").assertIsDisplayed()
         composeRule.onNodeWithText("X-Ray").assertIsDisplayed()
         composeRule.onNodeWithText("Say It!").assertIsDisplayed()
     }
@@ -55,6 +56,7 @@ class TickTockSkyUiTest {
             .onNodeWithContentDescription("Open Pip's Hat and Clocksmith Toybox", substring = true)
             .performClick()
         composeRule.onNodeWithText("Pip's Hat & Clocksmith Box").assertIsDisplayed()
+        composeRule.onNodeWithText("Next reward in", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Pip's Firefly Jar", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("Real-World Wall Clocks").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Roman Wall Clock").performScrollTo().assertIsDisplayed()

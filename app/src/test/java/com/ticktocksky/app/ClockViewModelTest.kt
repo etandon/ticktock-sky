@@ -257,4 +257,17 @@ class ClockViewModelTest {
         assertEquals(1, sound.spoken.size)
         assertTrue(sound.spoken.first().contains("in the afternoon"))
     }
+
+    @Test
+    fun firstClockDrag_flipsHasDraggedOnceTrueSoDragCueUnmountsPermanently() {
+        val vm = ClockViewModel(FakeProgressRepository(), FakeSoundPort(), FakeTimeProvider())
+        assertFalse(vm.uiState.value.hasDraggedOnce)
+
+        vm.onClockDragStart()
+        assertTrue(vm.uiState.value.hasDraggedOnce)
+
+        vm.onClockDragDelta(15f, draggingHourHand = true)
+        vm.onClockDragEnd()
+        assertTrue(vm.uiState.value.hasDraggedOnce)
+    }
 }

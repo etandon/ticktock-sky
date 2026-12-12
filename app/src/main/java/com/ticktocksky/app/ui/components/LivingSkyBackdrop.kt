@@ -87,12 +87,13 @@ fun LivingSkyBackdrop(
             }
         }
 
-        // 3. Arcing Sun (5:30 AM .. 6:45 PM)
+        // 3. Arcing Sun (5:30 AM .. 6:45 PM) — aspect-aware framing so sun sits in open sky!
+        val isLandscapeCanvas = w > h
         if (hourFloat in 5.25f..19.0f) {
             val sunT = ((hourFloat - 5.25f) / (19.0f - 5.25f)).coerceIn(0f, 1f)
-            val sunX = w * (0.08f + sunT * 0.84f)
+            val sunX = if (isLandscapeCanvas) w * (0.48f + sunT * 0.44f) else w * (0.12f + sunT * 0.76f)
             val arcY = sin(sunT * PI).toFloat()
-            val sunY = h * (0.34f - arcY * 0.24f)
+            val sunY = if (isLandscapeCanvas) h * (0.36f - arcY * 0.20f) else h * (0.34f - arcY * 0.16f)
             val sunAlpha = (sin(sunT * PI).toFloat() * 1.6f).coerceIn(0f, 1f)
 
             // Warm outer glow
@@ -129,9 +130,9 @@ fun LivingSkyBackdrop(
             else -> -1f
         }
         if (moonProgress in 0f..1f) {
-            val moonX = w * (0.12f + moonProgress * 0.76f)
+            val moonX = if (isLandscapeCanvas) w * (0.50f + moonProgress * 0.40f) else w * (0.14f + moonProgress * 0.72f)
             val arcY = sin(moonProgress * PI).toFloat()
-            val moonY = h * (0.32f - arcY * 0.22f)
+            val moonY = if (isLandscapeCanvas) h * (0.34f - arcY * 0.18f) else h * (0.32f - arcY * 0.15f)
             val moonAlpha = (sin(moonProgress * PI).toFloat() * 1.8f).coerceIn(0f, 1f)
 
             // Moon halo

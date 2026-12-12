@@ -44,6 +44,12 @@ import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
+enum class PipRoostSize(val widthDp: Int, val heightDp: Int) {
+    COMPACT(136, 70),
+    STANDARD(176, 94),
+    LARGE(204, 110)
+}
+
 /**
  * Pure procedural Compose Canvas companion: Pip the Owl, perched cleanly on a cozy wooden roost
  * ABOVE the clock dial so Pip never overlaps or competes with hand-length discrimination.
@@ -55,7 +61,7 @@ fun PipOwlRoost(
     isCelebrating: Boolean,
     wiggleCounter: Int,
     onTapPip: () -> Unit,
-    compact: Boolean = false,
+    roostSize: PipRoostSize = PipRoostSize.STANDARD,
     modifier: Modifier = Modifier
 ) {
     val mood = ClockMath.pipMoodForTime(totalMinutes, isCelebrating)
@@ -122,8 +128,8 @@ fun PipOwlRoost(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .width(if (compact) 140.dp else 176.dp)
-            .height(if (compact) 74.dp else 94.dp)
+            .width(roostSize.widthDp.dp)
+            .height(roostSize.heightDp.dp)
             .semantics { contentDescription = "Pip the Owl. Tap to say hello!" }
             .clickable(
                 interactionSource = interactionSource,
@@ -134,15 +140,27 @@ fun PipOwlRoost(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val baseY = size.height * 0.78f
-            val scale = density * (size.height / (94f * density)).coerceIn(0.68f, 1.15f)
+            val scale = density * (size.height / (94f * density)).coerceIn(0.68f, 1.22f)
             val bobY = (breathe * 1.8f + hopOffset) * scale
 
-            // 1. Cozy wooden treehouse branch + leaves below Pip
+            // 1. Cozy wooden treehouse branch + soft undershadow + warm sunlight highlight
+            drawRoundRect(
+                color = Color.Black.copy(alpha = 0.14f),
+                topLeft = Offset(cx - 62f * scale, baseY + 7f * scale),
+                size = Size(124f * scale, 9f * scale),
+                cornerRadius = CornerRadius(5f * scale, 5f * scale)
+            )
             drawRoundRect(
                 color = Color(0xFF7B4A27),
                 topLeft = Offset(cx - 64f * scale, baseY + 4f * scale),
                 size = Size(128f * scale, 10f * scale),
                 cornerRadius = CornerRadius(5f * scale, 5f * scale)
+            )
+            drawRoundRect(
+                color = Color(0xFF9C663D),
+                topLeft = Offset(cx - 60f * scale, baseY + 5f * scale),
+                size = Size(120f * scale, 3.2f * scale),
+                cornerRadius = CornerRadius(2f * scale, 2f * scale)
             )
             // Left & right cozy green leaves on branch
             drawOval(
@@ -323,7 +341,7 @@ fun PipOwlRoost(
     }
 }
 
-private fun DrawScope.drawPipHat(hat: PipHat, headCx: Float, headTopY: Float, scale: Float) {
+internal fun DrawScope.drawPipHat(hat: PipHat, headCx: Float, headTopY: Float, scale: Float) {
     when (hat) {
         PipHat.NONE -> Unit
 
