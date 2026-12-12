@@ -117,141 +117,233 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
         // 1. Living Dawn-to-Night Procedural Sky Backdrop
         LivingSkyBackdrop(totalMinutes = state.totalMinutes)
 
-        // 2. Calm Single-Clock Foreground Stage
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
+        // 2. Responsive Foreground Stage (Portrait single-column OR Landscape/Tablet two-pane!)
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            // Top Controls Bar (360dp & 1.5x font-scale safe, >= 48dp touch targets!)
-            TopNavigationBar(
-                state = state,
-                onSelectMode = viewModel::setMode,
-                onOpenToybox = { viewModel.openToybox(true) },
-                onToggleMute = viewModel::toggleMuteAll,
-                onParentGateUnlocked = { viewModel.openParentCorner(true) },
-                onParentShortTap = { parentHintBanner = true }
-            )
+            val isLandscapeOrTablet = maxWidth > maxHeight || maxWidth >= 600.dp
+            val compactPip = maxHeight < 660.dp || isLandscapeOrTablet
+            val isClockDraggable = state.mode == AppMode.EXPLORE ||
+                state.currentQuest?.type == QuestType.SET_CLOCK ||
+                state.currentQuest?.type == QuestType.ADJUST_CLOCK
 
-            AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
-                Surface(
-                    shape = RoundedCornerShape(14.dp),
-                    color = Color(0xEE1C2A44),
-                    modifier = Modifier.padding(top = 4.dp)
+            if (isLandscapeOrTablet) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    modifier = Modifier.fillMaxSize()
                 ) {
-                    Text(
-                        text = "Hold the Lock icon for 3 seconds to open Parent Corner",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = Color.White,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                    // Left Pane: Full-height interactive centerpiece clock
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1.05f)
+                            .fillMaxSize()
+                            .padding(vertical = 4.dp)
+                    ) {
+                        GearedAnalogClock(
+                            totalMinutes = state.totalMinutes,
+                            stage = state.activeStage,
+                            palette = palette,
+                            dialStyle = state.selectedDialStyle,
+                            use24HourFormat = state.use24HourFormat,
+                            isDragging = state.isDragging,
+                            isInteractive = isClockDraggable,
+                            magicPeekEnabled = state.magicPeekEnabled,
+                            highlightHourZone = state.activeHighlightHourZone,
+                            highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
+                            highlightDestinationHour = state.activeHighlightDestinationHour,
+                            elapsedStartMinutes = if (state.isElapsedTimeQuestActive) state.currentQuest?.startTotalMinutes else null,
+                            elapsedTargetDeltaMinutes = if (state.isElapsedTimeQuestActive) state.currentQuest?.targetDeltaMinutes ?: 0 else 0,
+                            maskReadAnswer = state.isReadQuestUnsolved,
+                            lastTappedNumber = state.lastTappedNumber,
+                            numberTapCounter = state.numberTapCounter,
+                            onDragStart = viewModel::onClockDragStart,
+                            onDragDelta = viewModel::onClockDragDelta,
+                            onDragEnd = viewModel::onClockDragEnd,
+                            onNumberTapped = viewModel::onNumberTapped,
+                            onAccessibilityStep = viewModel::stepClockForAccessibility
+                        )
+                    }
+
+                    // Right Pane: Top Nav, Pip, Banner/Chip, Toast & Bottom Dock
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .weight(0.95f)
+                            .fillMaxSize()
+                            .padding(vertical = 2.dp)
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            TopNavigationBar(
+                                state = state,
+                                onSelectMode = viewModel::setMode,
+                                onOpenToybox = { viewModel.openToybox(true) },
+                                onToggleMute = viewModel::toggleMuteAll,
+                                onParentGateUnlocked = { viewModel.openParentCorner(true) },
+                                onParentShortTap = { parentHintBanner = true }
+                            )
+                            AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
+                                Surface(
+                                    shape = RoundedCornerShape(14.dp),
+                                    color = Color(0xEE1C2A44),
+                                    modifier = Modifier.padding(top = 4.dp)
+                                ) {
+                                    Text(
+                                        text = "Hold Lock for 3s to open Parent Corner",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = Color.White,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                                    )
+                                }
+                            }
+                            PipOwlRoost(
+                                totalMinutes = state.totalMinutes,
+                                hat = state.selectedHat,
+                                isCelebrating = state.isCelebrating,
+                                wiggleCounter = state.pipWiggleCounter,
+                                onTapPip = viewModel::onPipTapped,
+                                compact = true
+                            )
+                            if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
+                                StoryQuestBanner(
+                                    state = state,
+                                    onReplayVoice = viewModel::speakCurrentTimeOrPrompt
+                                )
+                            } else {
+                                ExploreStatusChip(
+                                    state = state,
+                                    onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                                    onToggleLiveNow = viewModel::toggleLiveNowMode
+                                )
+                            }
+                        }
+
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            UnlockToastBanner(state = state, onTap = viewModel::onUnlockToastTapped)
+                            BottomActionDock(
+                                state = state,
+                                onToggleMagicPeek = viewModel::toggleMagicPeek,
+                                onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                                onCheckQuest = viewModel::checkQuestAnswer,
+                                onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
+                                onAdjustReadHour = viewModel::adjustReadGuessHour,
+                                onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
+                                onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
+                            )
+                        }
+                    }
+                }
+            } else {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    TopNavigationBar(
+                        state = state,
+                        onSelectMode = viewModel::setMode,
+                        onOpenToybox = { viewModel.openToybox(true) },
+                        onToggleMute = viewModel::toggleMuteAll,
+                        onParentGateUnlocked = { viewModel.openParentCorner(true) },
+                        onParentShortTap = { parentHintBanner = true }
+                    )
+
+                    AnimatedVisibility(visible = parentHintBanner, enter = fadeIn(), exit = fadeOut()) {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = Color(0xEE1C2A44),
+                            modifier = Modifier.padding(top = 4.dp)
+                        ) {
+                            Text(
+                                text = "Hold the Lock icon for 3 seconds to open Parent Corner",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = Color.White,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.height(2.dp))
+
+                    PipOwlRoost(
+                        totalMinutes = state.totalMinutes,
+                        hat = state.selectedHat,
+                        isCelebrating = state.isCelebrating,
+                        wiggleCounter = state.pipWiggleCounter,
+                        onTapPip = viewModel::onPipTapped,
+                        compact = compactPip
+                    )
+
+                    if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
+                        StoryQuestBanner(
+                            state = state,
+                            onReplayVoice = viewModel::speakCurrentTimeOrPrompt
+                        )
+                    } else {
+                        ExploreStatusChip(
+                            state = state,
+                            onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                            onToggleLiveNow = viewModel::toggleLiveNowMode
+                        )
+                    }
+
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(vertical = 2.dp)
+                    ) {
+                        GearedAnalogClock(
+                            totalMinutes = state.totalMinutes,
+                            stage = state.activeStage,
+                            palette = palette,
+                            dialStyle = state.selectedDialStyle,
+                            use24HourFormat = state.use24HourFormat,
+                            isDragging = state.isDragging,
+                            isInteractive = isClockDraggable,
+                            magicPeekEnabled = state.magicPeekEnabled,
+                            highlightHourZone = state.activeHighlightHourZone,
+                            highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
+                            highlightDestinationHour = state.activeHighlightDestinationHour,
+                            elapsedStartMinutes = if (state.isElapsedTimeQuestActive) state.currentQuest?.startTotalMinutes else null,
+                            elapsedTargetDeltaMinutes = if (state.isElapsedTimeQuestActive) state.currentQuest?.targetDeltaMinutes ?: 0 else 0,
+                            maskReadAnswer = state.isReadQuestUnsolved,
+                            lastTappedNumber = state.lastTappedNumber,
+                            numberTapCounter = state.numberTapCounter,
+                            onDragStart = viewModel::onClockDragStart,
+                            onDragDelta = viewModel::onClockDragDelta,
+                            onDragEnd = viewModel::onClockDragEnd,
+                            onNumberTapped = viewModel::onNumberTapped,
+                            onAccessibilityStep = viewModel::stepClockForAccessibility
+                        )
+                    }
+
+                    UnlockToastBanner(state = state, onTap = viewModel::onUnlockToastTapped)
+
+                    BottomActionDock(
+                        state = state,
+                        onToggleMagicPeek = viewModel::toggleMagicPeek,
+                        onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                        onCheckQuest = viewModel::checkQuestAnswer,
+                        onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
+                        onAdjustReadHour = viewModel::adjustReadGuessHour,
+                        onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
+                        onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
                     )
                 }
             }
-
-            Spacer(Modifier.height(2.dp))
-
-            // Pip the Owl perched cleanly ABOVE the clock dial (never overlapping!)
-            PipOwlRoost(
-                totalMinutes = state.totalMinutes,
-                hat = state.selectedHat,
-                isCelebrating = state.isCelebrating,
-                wiggleCounter = state.pipWiggleCounter,
-                onTapPip = viewModel::onPipTapped
-            )
-
-            // Context Strip: Either Story Quest Prompt Card or Explore Stage/Time-of-Day Chip
-            if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
-                StoryQuestBanner(
-                    state = state,
-                    onReplayVoice = viewModel::speakCurrentTimeOrPrompt
-                )
-            } else {
-                ExploreStatusChip(
-                    state = state,
-                    onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
-                    onToggleLiveNow = viewModel::toggleLiveNowMode
-                )
-            }
-
-            // Centerpiece Interactive Geared Analog Clock
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(vertical = 2.dp)
-            ) {
-                val isClockDraggable = state.mode == AppMode.EXPLORE ||
-                    state.currentQuest?.type == QuestType.SET_CLOCK
-
-                GearedAnalogClock(
-                    totalMinutes = state.totalMinutes,
-                    stage = state.activeStage,
-                    palette = palette,
-                    dialStyle = state.selectedDialStyle,
-                    use24HourFormat = state.use24HourFormat,
-                    isDragging = state.isDragging,
-                    isInteractive = isClockDraggable,
-                    magicPeekEnabled = state.magicPeekEnabled,
-                    highlightHourZone = state.activeHighlightHourZone,
-                    highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
-                    highlightDestinationHour = state.activeHighlightDestinationHour,
-                    maskReadAnswer = state.isReadQuestUnsolved,
-                    lastTappedNumber = state.lastTappedNumber,
-                    numberTapCounter = state.numberTapCounter,
-                    onDragStart = viewModel::onClockDragStart,
-                    onDragDelta = viewModel::onClockDragDelta,
-                    onDragEnd = viewModel::onClockDragEnd,
-                    onNumberTapped = viewModel::onNumberTapped
-                )
-            }
-
-            // Newly Unlocked Reward / Stage Toast (supports queued multi-unlocks!)
-            val activeToast = state.activeUnlockToast
-            AnimatedVisibility(visible = activeToast != null) {
-                activeToast?.let { toast ->
-                    val actionHint = when (toast.target) {
-                        UnlockToastTarget.TOYBOX -> "Tap to try!"
-                        UnlockToastTarget.STAGE -> "Tap to play!"
-                    }
-                    val queueSuffix = if (state.unlockQueue.size > 1) {
-                        " (+${state.unlockQueue.size - 1} more)"
-                    } else ""
-
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = Color(0xFFFFE599),
-                        shadowElevation = 3.dp,
-                        modifier = Modifier
-                            .padding(bottom = 6.dp)
-                            .clickable(onClick = viewModel::onUnlockToastTapped)
-                    ) {
-                        Text(
-                            text = "🎉 ${toast.message} $actionHint$queueSuffix",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = Color(0xFF4A2E00),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
-                        )
-                    }
-                }
-            }
-
-            // Bottom Action Dock
-            BottomActionDock(
-                state = state,
-                onToggleMagicPeek = viewModel::toggleMagicPeek,
-                onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
-                onCheckQuest = viewModel::checkQuestAnswer,
-                onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
-                onAdjustReadHour = viewModel::adjustReadGuessHour,
-                onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
-                onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
-            )
         }
 
         // Bottom Sheets
@@ -285,10 +377,50 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 onSwitchProfile = viewModel::switchProfile,
                 onAddProfile = viewModel::addProfile,
                 onDeleteProfile = viewModel::deleteProfile,
+                onAddCustomRoutine = viewModel::addCustomRoutine,
+                onDeleteCustomRoutine = viewModel::deleteCustomRoutine,
+                onPlayCustomRoutine = viewModel::startRoutineQuest,
                 onPracticeTrap = viewModel::startTrapPractice,
                 onResetProgress = viewModel::resetProgress,
                 onDismiss = { viewModel.openParentCorner(false) }
             )
+        }
+    }
+}
+
+@Composable
+private fun UnlockToastBanner(
+    state: ClockUiState,
+    onTap: () -> Unit
+) {
+    val activeToast = state.activeUnlockToast
+    AnimatedVisibility(visible = activeToast != null) {
+        activeToast?.let { toast ->
+            val actionHint = when (toast.target) {
+                UnlockToastTarget.TOYBOX -> "Tap to try!"
+                UnlockToastTarget.STAGE -> "Tap to play!"
+            }
+            val queueSuffix = if (state.unlockQueue.size > 1) {
+                " (+${state.unlockQueue.size - 1} more)"
+            } else ""
+
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color(0xFFFFE599),
+                shadowElevation = 3.dp,
+                modifier = Modifier
+                    .padding(bottom = 6.dp)
+                    .clickable(onClick = onTap)
+            ) {
+                Text(
+                    text = "🎉 ${toast.message} $actionHint$queueSuffix",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFF4A2E00),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
         }
     }
 }
@@ -549,11 +681,15 @@ private fun ExploreStatusChip(
             use24Hour = state.use24HourFormat
         )
     }
-    val statusTag = if (state.isLiveNowMode) {
-        if (!state.activeStage.showMinuteHand) "Live • $hourZone's yard" else "Live • ${period.label}"
-    } else {
-        val noPeek = if (state.activeStageHasNoPeekStar) " 🌟" else ""
-        "${period.label} • ${state.activeStage.shortTitle}$noPeek"
+    val matchedRoutine = state.matchingExploreRoutine
+    val statusTag = when {
+        state.isLiveNowMode && !state.activeStage.showMinuteHand -> "Live • $hourZone's yard"
+        state.isLiveNowMode -> "Live • ${period.label}"
+        matchedRoutine != null -> "${matchedRoutine.emoji} ${matchedRoutine.label} • ${state.activeStage.shortTitle}"
+        else -> {
+            val noPeek = if (state.activeStageHasNoPeekStar) " 🌟" else ""
+            "${period.label} • ${state.activeStage.shortTitle}$noPeek"
+        }
     }
 
     Row(
@@ -866,6 +1002,7 @@ private fun BottomActionDock(
                         text = when {
                             solved -> "Next Adventure!"
                             state.currentQuest?.type == QuestType.READ_CLOCK -> "Tell Pip!"
+                            state.currentQuest?.type == QuestType.ADJUST_CLOCK -> "Check Jump!"
                             else -> "Check Time!"
                         },
                         style = MaterialTheme.typography.titleMedium,

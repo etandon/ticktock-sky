@@ -40,7 +40,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.DialStyle
@@ -83,6 +85,8 @@ fun GearedAnalogClock(
     highlightHourZone: Int?,
     highlightMinuteArcTo: Int?,
     highlightDestinationHour: Int? = null,
+    elapsedStartMinutes: Float? = null,
+    elapsedTargetDeltaMinutes: Int = 0,
     maskReadAnswer: Boolean = false,
     lastTappedNumber: Int?,
     numberTapCounter: Int,
@@ -90,6 +94,7 @@ fun GearedAnalogClock(
     onDragDelta: (deltaDegrees: Float, draggingHourHand: Boolean) -> Boolean,
     onDragEnd: () -> Unit,
     onNumberTapped: (Int) -> Unit,
+    onAccessibilityStep: (forward: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val view = LocalView.current
@@ -194,7 +199,21 @@ fun GearedAnalogClock(
         modifier = modifier
             .fillMaxSize()
             .aspectRatio(1f, matchHeightConstraintsFirst = false)
-            .semantics { contentDescription = spokenDescription }
+            .semantics {
+                contentDescription = spokenDescription
+                if (isInteractive && !maskReadAnswer) {
+                    customActions = listOf(
+                        CustomAccessibilityAction("Advance clock forward") {
+                            onAccessibilityStep(true)
+                            true
+                        },
+                        CustomAccessibilityAction("Rewind clock backward") {
+                            onAccessibilityStep(false)
+                            true
+                        }
+                    )
+                }
+            }
             .pointerInput(Unit) {
                 val dragThresholdPx = 12f * density
                 val minHitRadiusPx = 56f * density
@@ -439,6 +458,47 @@ fun GearedAnalogClock(
                     color = palette.minuteHand
                 )
             }
+        }
+
+        // 3b. E4: Concrete Elapsed Time ("Time-Jump") Ghost Start-Hand & Swept Duration Wedge!
+        if (elapsedStartMinutes != null && elapsedTargetDeltaMinutes > 0 && stage.showMinuteHand) {
+            val startMinDeg = ClockMath.minuteAngleDegrees(elapsedStartMinutes)
+            val sweepDeg = (elapsedTargetDeltaMinutes * 6f).coerceAtMost(359.5f)
+            val wedgeRadius = dialRadius * 0.92f
+            val wedgeTopLeft = Offset(cx - wedgeRadius, cy - wedgeRadius)
+            val wedgeSize = Size(wedgeRadius * 2f, wedgeRadius * 2f)
+
+            drawArc(
+                color = palette.minuteHand.copy(alpha = 0.22f),
+                startAngle = startMinDeg - 90f,
+                sweepAngle = sweepDeg,
+                useCenter = true,
+                topLeft = wedgeTopLeft,
+                size = wedgeSize
+            )
+            drawArc(
+                color = palette.minuteHand.copy(alpha = 0.78f),
+                startAngle = startMinDeg - 90f,
+                sweepAngle = sweepDeg,
+                useCenter = false,
+                topLeft = wedgeTopLeft,
+                size = wedgeSize,
+                style = Stroke(
+                    width = 5f * density,
+                    cap = StrokeCap.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f * density, 6f * density))
+                )
+            )
+            // Translucent ghost start minute hand showing where the Time-Jump began
+            val ghostEnd = polarOffset(cx, cy, dialRadius * 0.60f, startMinDeg)
+            drawLine(
+                color = palette.minuteHand.copy(alpha = 0.42f),
+                start = center,
+                end = ghostEnd,
+                strokeWidth = 5f * density,
+                cap = StrokeCap.Round,
+                pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f * density, 6f * density))
+            )
         }
 
         // 4. Tick Marks

@@ -39,16 +39,28 @@ class QuestEngineTest {
                     assertEquals("Stage 1 must strictly have minute == 0", 0, ClockMath.minute(q.targetTotalMinutes))
                 }
 
-                if (q.type == QuestType.SET_CLOCK) {
-                    setCount++
-                    assertNotEquals(
-                        "SET_CLOCK must not start already solved on 12h face",
-                        ClockMath.discreteTotalMinutes(q.startTotalMinutes) % 720,
-                        ClockMath.discreteTotalMinutes(q.targetTotalMinutes) % 720
-                    )
-                } else {
-                    readCount++
-                    assertEquals(q.targetTotalMinutes, q.startTotalMinutes, 0.001f)
+                when (q.type) {
+                    QuestType.SET_CLOCK -> {
+                        setCount++
+                        assertNotEquals(
+                            "SET_CLOCK must not start already solved on 12h face",
+                            ClockMath.discreteTotalMinutes(q.startTotalMinutes) % 720,
+                            ClockMath.discreteTotalMinutes(q.targetTotalMinutes) % 720
+                        )
+                    }
+                    QuestType.READ_CLOCK -> {
+                        readCount++
+                        assertEquals(q.targetTotalMinutes, q.startTotalMinutes, 0.001f)
+                    }
+                    QuestType.ADJUST_CLOCK -> {
+                        assertNotEquals("ADJUST_CLOCK must never appear in Stage 1", SkillStage.STAGE_1_HOURS, stage)
+                        assertTrue("ADJUST_CLOCK must have positive targetDeltaMinutes", q.targetDeltaMinutes > 0)
+                        assertEquals(
+                            ClockMath.normalizeMinutes(q.startTotalMinutes + q.targetDeltaMinutes),
+                            q.targetTotalMinutes,
+                            0.001f
+                        )
+                    }
                 }
 
                 if (prevTarget != null) {

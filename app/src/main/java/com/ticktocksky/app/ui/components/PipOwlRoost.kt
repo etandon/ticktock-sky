@@ -55,6 +55,7 @@ fun PipOwlRoost(
     isCelebrating: Boolean,
     wiggleCounter: Int,
     onTapPip: () -> Unit,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val mood = ClockMath.pipMoodForTime(totalMinutes, isCelebrating)
@@ -121,8 +122,8 @@ fun PipOwlRoost(
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
-            .width(176.dp)
-            .height(94.dp)
+            .width(if (compact) 140.dp else 176.dp)
+            .height(if (compact) 74.dp else 94.dp)
             .semantics { contentDescription = "Pip the Owl. Tap to say hello!" }
             .clickable(
                 interactionSource = interactionSource,
@@ -133,7 +134,7 @@ fun PipOwlRoost(
         Canvas(modifier = Modifier.fillMaxSize()) {
             val cx = size.width / 2f
             val baseY = size.height * 0.78f
-            val scale = density
+            val scale = density * (size.height / (94f * density)).coerceIn(0.68f, 1.15f)
             val bobY = (breathe * 1.8f + hopOffset) * scale
 
             // 1. Cozy wooden treehouse branch + leaves below Pip

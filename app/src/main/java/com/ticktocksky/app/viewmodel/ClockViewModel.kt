@@ -9,11 +9,13 @@ import com.ticktocksky.app.data.AndroidProgressRepositoryFactory
 import com.ticktocksky.app.data.QuestRepository
 import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.ClockTimeProvider
+import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.ParentInsightsSummary
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.QuestEngine
+import com.ticktocksky.app.domain.RoutineManager
 import com.ticktocksky.app.domain.SoundPort
 import com.ticktocksky.app.domain.SystemClockTimeProvider
 import com.ticktocksky.app.model.AppMode
@@ -69,12 +71,14 @@ data class ClockUiState(
     val firstTrySolvedByStage: Map<Int, Int> = emptyMap(),
     val noPeekStages: Set<Int> = emptySet(),
     val practicedDaysCount: Int = 0,
+    val customRoutines: List<CustomRoutine> = emptyList(),
     val insights: ParentInsightsSummary = ParentInsightsSummary(emptyList(), emptyList(), 0),
     val selectedHat: PipHat = PipHat.NIGHTCAP,
     val selectedTheme: ClockTheme = ClockTheme.CLASSIC_WOOD,
     val selectedDialStyle: DialStyle = DialStyle.ARABIC,
     val selectedChimePack: ChimePack = ChimePack.MARIMBA,
     val currentQuest: StoryQuest? = null,
+    val elapsedAccumulatedMinutes: Float = 0f,
     val questAttemptCount: Int = 0,
     val readGuessHour12: Int = 12,
     val readGuessHour24: Int = 12,
@@ -108,6 +112,14 @@ data class ClockUiState(
 
     val activeStageHasNoPeekStar: Boolean
         get() = activeStage.number in noPeekStages
+
+    val matchingExploreRoutine: CustomRoutine?
+        get() = if (mode == AppMode.EXPLORE) {
+            RoutineManager.matchingRoutineForExplore(customRoutines, totalMinutes, activeStage)
+        } else null
+
+    val isElapsedTimeQuestActive: Boolean
+        get() = mode == AppMode.STORY_QUEST && currentQuest?.type == QuestType.ADJUST_CLOCK
 
     fun stageCompletedCount(stage: SkillStage): Int {
         val stageIds = QuestRepository.questsForStage(stage).map { it.id }.toSet()
@@ -165,6 +177,7 @@ class ClockViewModel(
             firstTrySolvedByStage = profile.firstTrySolvedByStage,
             noPeekStages = profile.noPeekStages,
             practicedDaysCount = profile.practicedEpochDays.size,
+            customRoutines = profile.customRoutines,
             insights = ProfileManager.computeInsights(profile),
             selectedHat = profile.selectedHat,
             selectedTheme = profile.selectedTheme,
@@ -234,6 +247,7 @@ class ClockViewModel(
         _uiState.update {
             it.copy(
                 profiles = schema.profiles,
+                customRoutines = updatedActive.customRoutines,
                 practicedDaysCount = updatedActive.practicedEpochDays.size,
                 insights = ProfileManager.computeInsights(updatedActive)
             )
@@ -313,11 +327,12 @@ class ClockViewModel(
         }
 
         val prevMinutes = current.totalMinutes
-        val updatedMinutes = if (draggingHourHand || !current.activeStage.showMinuteHand) {
-            ClockMath.applyHourHandDelta(prevMinutes, deltaDegrees)
+        val minuteDelta = if (draggingHourHand || !current.activeStage.showMinuteHand) {
+            deltaDegrees * 2f
         } else {
-            ClockMath.applyMinuteHandDelta(prevMinutes, deltaDegrees)
+            deltaDegrees / 6f
         }
+        val updatedMinutes = ClockMath.normalizeMinutes(prevMinutes + minuteDelta)
 
         val step = current.activeStage.snapMinutes
         val bucket = ClockMath.snapBucketIndex(updatedMinutes, step)
@@ -332,6 +347,9 @@ class ClockViewModel(
         _uiState.update {
             it.copy(
                 totalMinutes = updatedMinutes,
+                elapsedAccumulatedMinutes = if (it.isElapsedTimeQuestActive) {
+                    it.elapsedAccumulatedMinutes + minuteDelta
+                } else it.elapsedAccumulatedMinutes,
                 isDragging = true,
                 isLiveNowMode = false,
                 feedback = if (it.feedback?.isCorrect == false) null else it.feedback
@@ -358,10 +376,14 @@ class ClockViewModel(
             return
         }
         val snapped = ClockMath.snapMinutesForStage(current.totalMinutes, current.activeStage)
+        val snapCorrection = ClockMath.shortestMinuteDelta(current.totalMinutes, snapped)
         lastSnapBucket = ClockMath.snapBucketIndex(snapped, current.activeStage.snapMinutes)
         _uiState.update {
             it.copy(
                 totalMinutes = snapped,
+                elapsedAccumulatedMinutes = if (it.isElapsedTimeQuestActive) {
+                    it.elapsedAccumulatedMinutes + snapCorrection
+                } else it.elapsedAccumulatedMinutes,
                 isDragging = false
             )
         }
@@ -506,9 +528,12 @@ class ClockViewModel(
             }
             else -> {
                 questsSinceLastReview++
+                val uncompletedCustom = profile.customRoutines
+                    .map { RoutineManager.toStageQuest(it, effectiveStage, use24) }
+                    .firstOrNull { it.id !in completed && it.id != currentQuest?.id }
                 val curated = QuestRepository.questsForStage(effectiveStage)
                 val nextCurated = curated.firstOrNull { it.id !in completed && it.id != currentQuest?.id }
-                nextCurated ?: QuestEngine.generateProceduralQuest(
+                uncompletedCustom ?: nextCurated ?: QuestEngine.generateProceduralQuest(
                     stage = effectiveStage,
                     seed = ++proceduralSeedCounter * 7919L + effectiveStage.number * 37L + profile.totalStars * 13L,
                     previousTargetMinutes = currentQuest?.targetTotalMinutes,
@@ -559,6 +584,7 @@ class ClockViewModel(
                 activeStage = effectiveStage,
                 pendingStagePromotion = null,
                 currentQuest = next,
+                elapsedAccumulatedMinutes = 0f,
                 questAttemptCount = 0,
                 totalMinutes = next.startTotalMinutes,
                 readGuessHour12 = initialGuessHour12,
@@ -621,6 +647,11 @@ class ClockViewModel(
                 quest = quest,
                 use24Hour = state.use24HourFormat,
                 guessedHour24 = if (state.use24HourFormat) state.readGuessHour24 else null
+            )
+            QuestType.ADJUST_CLOCK -> ClockMath.evaluateAdjustClockQuest(
+                accumulatedDeltaMinutes = state.elapsedAccumulatedMinutes,
+                quest = quest,
+                use24Hour = state.use24HourFormat
             )
         }
 
@@ -822,6 +853,70 @@ class ClockViewModel(
             unlocks += UnlockToast("New Sound: ${it.displayName}!", UnlockToastTarget.TOYBOX)
         }
         return unlocks
+    }
+
+    // ==================== E5: Offline Custom Family Routines ("My Day with Pip") ====================
+
+    fun addCustomRoutine(label: String, emoji: String, hour24: Int, minute: Int) {
+        schema = schema.updateActiveProfile { profile ->
+            RoutineManager.addRoutine(profile, label, emoji, hour24, minute)
+        }
+        progressRepository.save(schema)
+        val active = schema.activeProfile()
+        _uiState.update {
+            it.copy(
+                customRoutines = active.customRoutines,
+                profiles = schema.profiles
+            )
+        }
+    }
+
+    fun deleteCustomRoutine(routineId: String) {
+        schema = schema.updateActiveProfile { profile ->
+            RoutineManager.deleteRoutine(profile, routineId)
+        }
+        progressRepository.save(schema)
+        val active = schema.activeProfile()
+        _uiState.update {
+            it.copy(
+                customRoutines = active.customRoutines,
+                completedQuestIds = active.completedQuestIds,
+                profiles = schema.profiles
+            )
+        }
+    }
+
+    fun startRoutineQuest(routine: CustomRoutine) {
+        cancelCelebrationJob()
+        stopLiveTickerOnly()
+        val state = _uiState.value
+        val quest = RoutineManager.toStageQuest(routine, state.activeStage, use24Hour = state.use24HourFormat)
+        _uiState.update { it.copy(showParentCornerSheet = false) }
+        launchQuest(quest, state.activeStage, applyPendingPromotion = false)
+    }
+
+    /**
+     * TalkBack custom accessibility action to step clock hands forward/backward cleanly.
+     */
+    fun stepClockForAccessibility(forward: Boolean) {
+        val current = _uiState.value
+        if (current.isReadQuestUnsolved) return
+        val step = current.activeStage.snapMinutes.toFloat() * if (forward) 1f else -1f
+        val next = ClockMath.snapMinutesForStage(current.totalMinutes + step, current.activeStage)
+        soundPort.playWoodenTick(accent = true)
+        _uiState.update {
+            it.copy(
+                totalMinutes = next,
+                isLiveNowMode = false,
+                elapsedAccumulatedMinutes = if (it.isElapsedTimeQuestActive) {
+                    it.elapsedAccumulatedMinutes + step
+                } else it.elapsedAccumulatedMinutes,
+                feedback = if (it.feedback?.isCorrect == false) null else it.feedback
+            )
+        }
+        if (current.mode == AppMode.EXPLORE) {
+            speakExploreTime(next, isLive = false)
+        }
     }
 
     // ==================== E6: Offline Multi-Child Profiles ====================

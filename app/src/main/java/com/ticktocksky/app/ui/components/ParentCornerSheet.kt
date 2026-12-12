@@ -48,8 +48,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressSchemaV2
+import com.ticktocksky.app.domain.RoutineManager
+import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.MisconceptionTag
 import com.ticktocksky.app.model.SkillStage
 import com.ticktocksky.app.ui.icons.AppIcons
@@ -74,6 +77,9 @@ fun ParentCornerSheet(
     onSwitchProfile: (String) -> Unit,
     onAddProfile: (String) -> Unit,
     onDeleteProfile: (String) -> Unit,
+    onAddCustomRoutine: (label: String, emoji: String, hour24: Int, minute: Int) -> Unit,
+    onDeleteCustomRoutine: (String) -> Unit,
+    onPlayCustomRoutine: (CustomRoutine) -> Unit,
     onPracticeTrap: (MisconceptionTag) -> Unit,
     onResetProgress: () -> Unit,
     onDismiss: () -> Unit
@@ -81,6 +87,11 @@ fun ParentCornerSheet(
     var confirmReset by remember { mutableStateOf(false) }
     var showAddProfileField by remember { mutableStateOf(false) }
     var newChildName by remember { mutableStateOf("") }
+    var showAddRoutineForm by remember { mutableStateOf(false) }
+    var routineLabel by remember { mutableStateOf("") }
+    var routineEmoji by remember { mutableStateOf(RoutineManager.PRESET_EMOJIS.first()) }
+    var routineHour24 by remember { mutableStateOf(8) }
+    var routineMinute by remember { mutableStateOf(0) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -272,6 +283,193 @@ fun ParentCornerSheet(
                         ) {
                             Text("Practice Trap", style = MaterialTheme.typography.labelMedium)
                         }
+                    }
+                }
+            }
+
+            // ==================== E5: Custom Family Routines ("My Day with Pip") ====================
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = Color(0xFFE5DFD3))
+            Spacer(Modifier.height(14.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "My Day with Pip (${state.customRoutines.size}/${RoutineManager.MAX_ROUTINES})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFF1C2A44)
+                    )
+                    Text(
+                        text = "Add your family's real wake-up, bus & bedtime anchors!",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = Color(0xFF4A5A75)
+                    )
+                }
+                if (state.customRoutines.size < RoutineManager.MAX_ROUTINES && !showAddRoutineForm) {
+                    Spacer(Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { showAddRoutineForm = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add")
+                    }
+                }
+            }
+
+            if (state.customRoutines.isNotEmpty()) {
+                Spacer(Modifier.height(8.dp))
+                state.customRoutines.forEach { routine ->
+                    val timeStr = ClockMath.formatDigital(
+                        routine.totalMinutes.toFloat(),
+                        use24Hour = state.use24HourFormat
+                    ) + if (state.use24HourFormat) "" else " ${ClockMath.formatAmPm(routine.totalMinutes.toFloat())}"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFF4EFE5))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(routine.emoji, style = MaterialTheme.typography.titleMedium)
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(
+                                    text = routine.label,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = Color(0xFF1C2A44),
+                                    maxLines = 2
+                                )
+                                Text(
+                                    text = timeStr,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF0A6C7A)
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { onPlayCustomRoutine(routine) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) {
+                                Text("Play", style = MaterialTheme.typography.labelMedium)
+                            }
+                            IconButton(
+                                onClick = { onDeleteCustomRoutine(routine.id) },
+                                modifier = Modifier.size(40.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Delete,
+                                    contentDescription = "Delete ${routine.label}",
+                                    tint = Color(0xFF8C3A2B),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showAddRoutineForm) {
+                Spacer(Modifier.height(10.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFFF7F2E8))
+                        .padding(12.dp)
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        RoutineManager.PRESET_EMOJIS.forEach { emoji ->
+                            val selected = emoji == routineEmoji
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0xFFD2F3F7) else Color.White,
+                                modifier = Modifier
+                                    .border(
+                                        width = if (selected) 2.dp else 1.dp,
+                                        color = if (selected) Color(0xFF0A6C7A) else Color(0xFFD9D2C5),
+                                        shape = RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { routineEmoji = emoji }
+                            ) {
+                                Text(emoji, modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp))
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = routineLabel,
+                        onValueChange = { routineLabel = it.take(RoutineManager.MAX_LABEL_LENGTH) },
+                        label = { Text("Routine name (max 24 chars)") },
+                        placeholder = { Text("e.g., School Bus or Bedtime") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedButton(
+                                onClick = { routineHour24 = (routineHour24 + 23) % 24 },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("-H") }
+                            Spacer(Modifier.width(4.dp))
+                            OutlinedButton(
+                                onClick = { routineHour24 = (routineHour24 + 1) % 24 },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("+H") }
+                            Spacer(Modifier.width(8.dp))
+                            val previewMin = routineHour24 * 60f + routineMinute
+                            val previewText = ClockMath.formatDigital(previewMin, use24Hour = state.use24HourFormat) +
+                                if (state.use24HourFormat) "" else " ${ClockMath.formatAmPm(previewMin)}"
+                            Text(
+                                text = previewText,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = Color(0xFF1C2A44)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            OutlinedButton(
+                                onClick = { routineMinute = (routineMinute + 5) % 60 },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                            ) { Text("+5m") }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                        OutlinedButton(
+                            onClick = { showAddRoutineForm = false },
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Cancel") }
+                        Button(
+                            onClick = {
+                                if (routineLabel.trim().isNotEmpty()) {
+                                    onAddCustomRoutine(routineLabel, routineEmoji, routineHour24, routineMinute)
+                                    routineLabel = ""
+                                    showAddRoutineForm = false
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A6C7A)),
+                            modifier = Modifier.weight(1f)
+                        ) { Text("Save Routine") }
                     }
                 }
             }

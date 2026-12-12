@@ -98,7 +98,8 @@ enum class AppMode {
 
 enum class QuestType {
     SET_CLOCK,
-    READ_CLOCK
+    READ_CLOCK,
+    ADJUST_CLOCK
 }
 
 enum class QuestSource {
@@ -220,7 +221,8 @@ data class StoryQuest(
     val celebrationText: String,
     val emoji: String,
     val source: QuestSource = QuestSource.CURATED,
-    val reviewMisconceptionTag: MisconceptionTag? = null
+    val reviewMisconceptionTag: MisconceptionTag? = null,
+    val targetDeltaMinutes: Int = 0
 )
 
 data class DiagnosticFeedback(
@@ -698,6 +700,66 @@ object ClockMath {
             spokenHint = "Look closely at the short arrow—it's resting inside $targetH's yard!",
             highlightHourZone = targetH,
             misconceptionTag = MisconceptionTag.HOUR_OFF
+        )
+    }
+
+    /**
+     * E4 Concrete Elapsed Time ("Time-Jump") evaluator.
+     * Evaluates signed NET clockwise displacement across 12:00 noon & midnight wraps—
+     * rejecting backward "-11h30m" cheats while celebrating overshoot-then-correct fixes.
+     */
+    fun evaluateAdjustClockQuest(
+        accumulatedDeltaMinutes: Float,
+        quest: StoryQuest,
+        use24Hour: Boolean = false
+    ): DiagnosticFeedback {
+        val targetDelta = quest.targetDeltaMinutes
+        val netMoved = accumulatedDeltaMinutes.roundToInt()
+        val tolerance = if (quest.stage.snapMinutes <= 5) 0 else 2
+
+        if (abs(netMoved - targetDelta) <= tolerance && netMoved > 0) {
+            val endSpoken = bilingualSpokenTime(quest.targetTotalMinutes, use24Hour = use24Hour)
+            return DiagnosticFeedback(
+                isCorrect = true,
+                headline = quest.celebrationText,
+                spokenHint = "Hoo-hoo! ${quest.celebrationText} $targetDelta minutes forward brings us to $endSpoken!"
+            )
+        }
+
+        val targetH = hour12(quest.targetTotalMinutes)
+        val targetM = minute(quest.targetTotalMinutes)
+
+        if (netMoved <= 0) {
+            return DiagnosticFeedback(
+                isCorrect = false,
+                headline = "Spin forward clockwise +$targetDelta min!",
+                spokenHint = "Oops, the clock went backward! Spin the star hand forward clockwise along the glowing slice for $targetDelta minutes!",
+                highlightHourZone = targetH,
+                highlightMinuteArcTo = if (targetM > 0) targetM else null,
+                misconceptionTag = MisconceptionTag.MINUTE_OFF
+            )
+        }
+
+        if (netMoved < targetDelta) {
+            val remaining = targetDelta - netMoved
+            return DiagnosticFeedback(
+                isCorrect = false,
+                headline = "Keep going! $remaining more min forward.",
+                spokenHint = "Great start! Keep gliding forward $remaining more minutes to fill the glowing time slice!",
+                highlightHourZone = targetH,
+                highlightMinuteArcTo = if (targetM > 0) targetM else null,
+                misconceptionTag = MisconceptionTag.MINUTE_OFF
+            )
+        }
+
+        val extra = netMoved - targetDelta
+        return DiagnosticFeedback(
+            isCorrect = false,
+            headline = "A tiny bit past! Slide back $extra min.",
+            spokenHint = "So close! You went $extra minutes past the glowing time slice—gently slide back to the end of the slice!",
+            highlightHourZone = targetH,
+            highlightMinuteArcTo = if (targetM > 0) targetM else null,
+            misconceptionTag = MisconceptionTag.MINUTE_OFF
         )
     }
 }

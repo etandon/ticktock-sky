@@ -63,6 +63,20 @@ object QuestEngine {
         use24Hour: Boolean = false
     ): StoryQuest {
         val rng = Random(seed)
+        // E4: Inject ~25% concrete Elapsed Time ("Time-Jump") quests in Stages 2–5 when enabled!
+        if (FeatureFlags.ELAPSED_TIME_ENABLED &&
+            preferReadClock == null &&
+            stage != SkillStage.STAGE_1_HOURS &&
+            rng.nextInt(100) < 25
+        ) {
+            return generateElapsedTimeQuest(
+                stage = stage,
+                seed = seed,
+                previousTargetMinutes = previousTargetMinutes,
+                use24Hour = use24Hour
+            )
+        }
+
         val type = when (preferReadClock) {
             true -> QuestType.READ_CLOCK
             false -> QuestType.SET_CLOCK
@@ -116,6 +130,61 @@ object QuestEngine {
             celebrationText = flavor.celebration,
             emoji = flavor.emoji,
             source = QuestSource.PROCEDURAL
+        )
+    }
+
+    /**
+     * E4 Concrete Elapsed Time ("Time-Jump") generator — strictly Stages 2–5 (never Stage 1).
+     * Creates concrete fractional/duration jumps (+15, +30, +45, +60 min), including noon/midnight wraps.
+     */
+    fun generateElapsedTimeQuest(
+        stage: SkillStage,
+        seed: Long,
+        previousTargetMinutes: Float? = null,
+        use24Hour: Boolean = false
+    ): StoryQuest {
+        val effectiveStage = if (stage == SkillStage.STAGE_1_HOURS) SkillStage.STAGE_2_HALF_HOURS else stage
+        val rng = Random(seed)
+        val deltaOptions = when (effectiveStage) {
+            SkillStage.STAGE_1_HOURS -> listOf(60)
+            SkillStage.STAGE_2_HALF_HOURS -> listOf(30, 60)
+            SkillStage.STAGE_3_QUARTERS -> listOf(15, 30, 45, 60)
+            SkillStage.STAGE_4_FIVE_MINUTES, SkillStage.STAGE_5_EXACT_MINUTES -> listOf(15, 30, 45, 60)
+        }
+        val deltaMinutes = deltaOptions.random(rng)
+        val prevNorm12 = previousTargetMinutes?.let { ClockMath.discreteTotalMinutes(it) % 720 }
+
+        var startTotal = pickAlignedTarget(effectiveStage, rng)
+        var targetTotal = ClockMath.normalizeMinutes(startTotal + deltaMinutes)
+        var guard = 0
+        while (prevNorm12 != null && (ClockMath.discreteTotalMinutes(targetTotal) % 720) == prevNorm12 && guard < 10) {
+            startTotal = pickAlignedTarget(effectiveStage, rng)
+            targetTotal = ClockMath.normalizeMinutes(startTotal + deltaMinutes)
+            guard++
+        }
+
+        val flavor = pickFlavorForTime(targetTotal, rng)
+        val slicePhrase = when (deltaMinutes) {
+            15 -> "a quarter slice (15 min)"
+            30 -> "half the clock (30 min)"
+            45 -> "three quarters (45 min)"
+            else -> "one whole hour (60 min)"
+        }
+        val startSpoken = ClockMath.bilingualSpokenTime(startTotal, use24Hour = use24Hour)
+
+        return StoryQuest(
+            id = "jump_s${effectiveStage.number}_${seed.toString(16)}",
+            stage = effectiveStage,
+            type = QuestType.ADJUST_CLOCK,
+            targetTotalMinutes = targetTotal,
+            startTotalMinutes = startTotal,
+            title = "Time-Jump: ${flavor.title}",
+            prompt = "Move forward +$deltaMinutes min for ${flavor.activity}!",
+            spokenPrompt = "Time-Jump! It's $startSpoken now. Sweep the star hand forward $slicePhrase for ${flavor.activity}!",
+            celebrationText = "Time-Jump nailed!",
+            emoji = "⏩",
+            source = QuestSource.PROCEDURAL,
+            targetDeltaMinutes = deltaMinutes
         )
     }
 
