@@ -42,6 +42,7 @@ class TickTockSkyUiTest {
         composeRule.onNodeWithText("My Day with Pip", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Stage 1: Hour Explorers").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Stage 5: Minute Masters").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Privacy Policy & Child Safety").performScrollTo().assertIsDisplayed()
     }
 
     @Test

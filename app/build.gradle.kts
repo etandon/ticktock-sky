@@ -1,8 +1,28 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
+
+val keystorePropertiesFile = rootProject.file("keystore.properties")
+val keystoreProperties = Properties().apply {
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningValue(propKey: String, envKey: String): String? =
+    keystoreProperties.getProperty(propKey)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(envKey)?.takeIf { it.isNotBlank() }
+
+val playStoreFile = resolveSigningValue("storeFile", "PLAY_STORE_FILE")
+val playStorePassword = resolveSigningValue("storePassword", "PLAY_STORE_PASSWORD")
+val playKeyAlias = resolveSigningValue("keyAlias", "PLAY_KEY_ALIAS")
+val playKeyPassword = resolveSigningValue("keyPassword", "PLAY_KEY_PASSWORD")
+val hasReleaseSigning = listOf(playStoreFile, playStorePassword, playKeyAlias, playKeyPassword).all { !it.isNullOrBlank() }
+val requireReleaseSigning = (project.findProperty("requireReleaseSigning") as? String)?.toBoolean() == true
 
 android {
     namespace = "com.ticktocksky.app"
@@ -12,22 +32,47 @@ android {
         applicationId = "com.ticktocksky.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "2.1.0"
+        versionCode = 6
+        versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = rootProject.file(playStoreFile!!)
+                storePassword = playStorePassword
+                keyAlias = playKeyAlias
+                keyPassword = playKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            if (hasReleaseSigning) {
+                signingConfig = signingConfigs.getByName("release")
+            } else if (requireReleaseSigning) {
+                throw GradleException(
+                    "Release signing credentials missing. Run play-store/build-play-release.sh " +
+                        "or configure ticktock-sky/keystore.properties (see keystore.properties.example)."
+                )
+            } else {
+                signingConfig = signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
         }
+    }
+    bundle {
+        language { enableSplit = true }
+        density { enableSplit = true }
+        abi { enableSplit = true }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

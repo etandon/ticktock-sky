@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -85,6 +87,7 @@ fun ParentCornerSheet(
     onDismiss: () -> Unit
 ) {
     var confirmReset by remember { mutableStateOf(false) }
+    var showPrivacyPolicy by remember { mutableStateOf(false) }
     var showAddProfileField by remember { mutableStateOf(false) }
     var newChildName by remember { mutableStateOf("") }
     var showAddRoutineForm by remember { mutableStateOf(false) }
@@ -99,9 +102,14 @@ fun ParentCornerSheet(
         sheetState = sheetState,
         containerColor = Color(0xFFFFFDF6)
     ) {
+        Box(
+            contentAlignment = Alignment.TopCenter,
+            modifier = Modifier.fillMaxWidth()
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .widthIn(max = 600.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 32.dp)
@@ -629,6 +637,60 @@ fun ParentCornerSheet(
                     }
                 }
             }
+
+            // ==================== Google Play Families Policy: In-App Privacy Policy ====================
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp), color = Color(0xFFE5DFD3))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color(0xFFF4EFE5))
+                    .padding(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Privacy Policy & Child Safety",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Color(0xFF1C2A44),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedButton(
+                        onClick = { showPrivacyPolicy = !showPrivacyPolicy },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
+                    ) {
+                        Text(if (showPrivacyPolicy) "Hide" else "Read")
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "TickTock Sky is 100% offline, has zero internet permissions, zero ads, and collects zero personal data.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Color(0xFF47556B)
+                )
+                if (showPrivacyPolicy) {
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        text = "Data Collection & Sharing: TickTock Sky does not collect, transmit, sell, or share any personal information, usage analytics, device identifiers, location data, photos, or audio recordings. The app requests zero network permissions and bundles zero third-party advertising or tracking SDKs.\n\n" +
+                            "Local On-Device Storage: Child profile names (nicknames you enter), stars, unlocked hats, custom family routines, and audio settings are stored exclusively on this device in private app storage. Nothing ever leaves your device.\n\n" +
+                            "Data Retention & Deletion: Local progress remains on this device until you tap \"Reset Stars & Progress\", delete a child profile, clear app data in Android Settings, or uninstall the app.\n\n" +
+                            "Voice Guide: Spoken time prompts use Android's on-device Text-to-Speech engine.\n\n" +
+                            "COPPA & GDPR-K Compliance: Built specifically for children ages 5–8 under Google Play Families standards with a 3-second Parent Gate protecting settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color(0xFF2B3A55)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "TickTock Sky v2.1.1 • Offline Educational Edition",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color(0xFF5A687D)
+                )
+            }
+        }
         }
     }
 }
