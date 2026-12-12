@@ -5,23 +5,32 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -39,15 +48,19 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ticktocksky.app.domain.ProfileManager
+import com.ticktocksky.app.domain.ProgressSchemaV2
+import com.ticktocksky.app.model.MisconceptionTag
 import com.ticktocksky.app.model.SkillStage
+import com.ticktocksky.app.ui.icons.AppIcons
 import com.ticktocksky.app.viewmodel.ClockUiState
 
 /**
- * Zero-Trap Parent Corner reached via 3-second press-and-hold gate.
- * Lets parents inspect the 5-Stage Montessori mastery ladder, switch/lock their child's
- * current stage, toggle learning scaffolds, and verify 100% offline/ad-free operation.
+ * Zero-Trap Parent Corner reached via 3-second press-and-hold gate (or TalkBack action).
+ * Sprint 2 adds Offline Multi-Child Profiles (up to 4), Per-Stage Learning Insights +
+ * Top Traps with 1-tap "Practice Trap", and 24-Hour Clock Format toggle.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun ParentCornerSheet(
     state: ClockUiState,
@@ -55,12 +68,19 @@ fun ParentCornerSheet(
     onSetStageLocked: (Boolean) -> Unit,
     onToggleMagicPeek: () -> Unit,
     onToggleDigitalBridge: () -> Unit,
+    onSetUse24HourFormat: (Boolean) -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
     onSetSoundEffectsEnabled: (Boolean) -> Unit,
+    onSwitchProfile: (String) -> Unit,
+    onAddProfile: (String) -> Unit,
+    onDeleteProfile: (String) -> Unit,
+    onPracticeTrap: (MisconceptionTag) -> Unit,
     onResetProgress: () -> Unit,
     onDismiss: () -> Unit
 ) {
     var confirmReset by remember { mutableStateOf(false) }
+    var showAddProfileField by remember { mutableStateOf(false) }
+    var newChildName by remember { mutableStateOf("") }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     ModalBottomSheet(
@@ -93,7 +113,173 @@ fun ParentCornerSheet(
                 )
             }
 
+            // ==================== E6: Offline Child Profiles (up to 4) ====================
             Spacer(Modifier.height(18.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Child Profiles (${state.profiles.size}/${ProgressSchemaV2.MAX_PROFILES})",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color(0xFF1C2A44)
+                )
+                if (state.profiles.size < ProgressSchemaV2.MAX_PROFILES && !showAddProfileField) {
+                    OutlinedButton(
+                        onClick = { showAddProfileField = true },
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(AppIcons.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Add Child")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                state.profiles.forEach { profile ->
+                    val isActive = profile.id == state.activeProfileId
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(if (isActive) Color(0xFFD2F3F7) else Color(0xFFF4EFE5))
+                            .border(
+                                width = if (isActive) 2.dp else 1.dp,
+                                color = if (isActive) Color(0xFF0A6C7A) else Color(0xFFD9D2C5),
+                                shape = RoundedCornerShape(16.dp)
+                            )
+                            .clickable { onSwitchProfile(profile.id) }
+                            .padding(start = 12.dp, end = if (state.profiles.size > 1) 4.dp else 12.dp, top = 6.dp, bottom = 6.dp)
+                    ) {
+                        Text(ProfileManager.avatarEmoji(profile.avatarId), style = MaterialTheme.typography.titleMedium)
+                        Spacer(Modifier.width(6.dp))
+                        Column {
+                            Text(
+                                text = profile.name,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF1C2A44)
+                            )
+                            Text(
+                                text = "★${profile.totalStars} • S${profile.activeStageNumber}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF47556B)
+                            )
+                        }
+                        if (state.profiles.size > 1) {
+                            IconButton(
+                                onClick = { onDeleteProfile(profile.id) },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = AppIcons.Delete,
+                                    contentDescription = "Delete ${profile.name}",
+                                    tint = Color(0xFF8C3A2B),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showAddProfileField) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    OutlinedTextField(
+                        value = newChildName,
+                        onValueChange = { newChildName = it.take(18) },
+                        label = { Text("Child's name") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            onAddProfile(newChildName)
+                            newChildName = ""
+                            showAddProfileField = false
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF0A6C7A))
+                    ) {
+                        Text("Add")
+                    }
+                }
+            }
+
+            // ==================== E6: Parent Misconception Insights ====================
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = Color(0xFFE5DFD3))
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "${state.activeProfileName}'s Learning Insights",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color(0xFF1C2A44)
+            )
+            Text(
+                text = "Days played: ${state.insights.totalPracticedDays}  •  No-Peek Badges: ${state.noPeekStages.size}/5",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF4A5A75)
+            )
+
+            if (state.insights.topTraps.isNotEmpty()) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "Top Tricky Spots",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = Color(0xFF9C4A00)
+                )
+                Spacer(Modifier.height(6.dp))
+                state.insights.topTraps.forEach { trap ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFFFFF3D9))
+                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = trap.tag.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = Color(0xFF4A2E00)
+                            )
+                            Text(
+                                text = "${trap.missCount} gentle retries so far",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = Color(0xFF6B4E16)
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = { onPracticeTrap(trap.tag) },
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC43E1C))
+                        ) {
+                            Text("Practice Trap", style = MaterialTheme.typography.labelMedium)
+                        }
+                    }
+                }
+            }
+
+            // ==================== 5-Stage Montessori Ladder ====================
+            Spacer(Modifier.height(16.dp))
+            HorizontalDivider(color = Color(0xFFE5DFD3))
+            Spacer(Modifier.height(14.dp))
             Text(
                 text = "5-Stage Montessori Skill Ladder",
                 style = MaterialTheme.typography.titleMedium,
@@ -111,6 +297,7 @@ fun ParentCornerSheet(
                 val done = state.stageCompletedCount(stage)
                 val total = state.stageTotalCount(stage).coerceAtLeast(1)
                 val fraction = (done.toFloat() / total.toFloat()).coerceIn(0f, 1f)
+                val insight = state.insights.stageInsights.firstOrNull { it.stage == stage }
 
                 Column(
                     modifier = Modifier
@@ -134,10 +321,13 @@ fun ParentCornerSheet(
                         Text(
                             text = stage.title,
                             style = MaterialTheme.typography.titleMedium,
-                            color = Color(0xFF1C2A44)
+                            color = Color(0xFF1C2A44),
+                            modifier = Modifier.weight(1f)
                         )
+                        val accuracyText = insight?.firstTryPercent?.let { " • $it% 1st" } ?: ""
+                        val noPeekBadge = if (insight?.hasNoPeekStar == true) " 🌟" else ""
                         Text(
-                            text = "$done/$total",
+                            text = "$done/$total$accuracyText$noPeekBadge",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color(0xFF0A6C7A)
                         )
@@ -171,7 +361,7 @@ fun ParentCornerSheet(
             HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp), color = Color(0xFFE5DFD3))
 
             Text(
-                text = "Learning Scaffolds & Audio",
+                text = "Learning Scaffolds, Format & Audio",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color(0xFF1C2A44)
             )
@@ -188,6 +378,12 @@ fun ParentCornerSheet(
                 subtitle = "Shows digital readout in Explore mode (hidden during read checks)",
                 checked = state.showDigitalBridge,
                 onCheckedChange = { onToggleDigitalBridge() }
+            )
+            ParentSwitchRow(
+                title = "24-Hour Clock Format",
+                subtitle = "Displays 00:00–23:59 digital readout & inner 13–24 X-Ray ring",
+                checked = state.use24HourFormat,
+                onCheckedChange = onSetUse24HourFormat
             )
             ParentSwitchRow(
                 title = "Offline Voice Guide (TTS)",
@@ -210,7 +406,7 @@ fun ParentCornerSheet(
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFB3391B)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Reset Stars & Stage Progress")
+                    Text("Reset ${state.activeProfileName}'s Stars & Progress")
                 }
             } else {
                 Row(

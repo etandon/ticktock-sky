@@ -7,9 +7,13 @@ import androidx.lifecycle.viewModelScope
 import com.ticktocksky.app.audio.SoundEngine
 import com.ticktocksky.app.data.AndroidProgressRepositoryFactory
 import com.ticktocksky.app.data.QuestRepository
+import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.ClockTimeProvider
+import com.ticktocksky.app.domain.ParentInsightsSummary
+import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
+import com.ticktocksky.app.domain.QuestEngine
 import com.ticktocksky.app.domain.SoundPort
 import com.ticktocksky.app.domain.SystemClockTimeProvider
 import com.ticktocksky.app.model.AppMode
@@ -17,7 +21,10 @@ import com.ticktocksky.app.model.ChimePack
 import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.ClockTheme
 import com.ticktocksky.app.model.DiagnosticFeedback
+import com.ticktocksky.app.model.DialStyle
+import com.ticktocksky.app.model.MisconceptionTag
 import com.ticktocksky.app.model.PipHat
+import com.ticktocksky.app.model.QuestSource
 import com.ticktocksky.app.model.QuestType
 import com.ticktocksky.app.model.SkillStage
 import com.ticktocksky.app.model.StoryQuest
@@ -28,6 +35,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 enum class UnlockToastTarget {
@@ -41,25 +49,35 @@ data class UnlockToast(
 )
 
 data class ClockUiState(
-    val totalMinutes: Float = 8f * 60f, // Cold-start directly on cheerful 8:00 AM sunrise!
+    val totalMinutes: Float = 8f * 60f,
     val mode: AppMode = AppMode.EXPLORE,
+    val isLiveNowMode: Boolean = false,
     val activeStage: SkillStage = SkillStage.STAGE_1_HOURS,
     val pendingStagePromotion: SkillStage? = null,
     val isDragging: Boolean = false,
     val magicPeekEnabled: Boolean = true,
     val showDigitalBridge: Boolean = true,
+    val use24HourFormat: Boolean = false,
     val voiceEnabled: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
     val stageLockedByParent: Boolean = false,
+    val activeProfileId: String = ProgressSchemaV2.DEFAULT_PROFILE_ID,
+    val activeProfileName: String = ProgressSchemaV2.DEFAULT_PROFILE_NAME,
+    val profiles: List<ChildProfile> = listOf(ChildProfile()),
     val totalStars: Int = 0,
     val completedQuestIds: Set<String> = emptySet(),
     val firstTrySolvedByStage: Map<Int, Int> = emptyMap(),
+    val noPeekStages: Set<Int> = emptySet(),
+    val practicedDaysCount: Int = 0,
+    val insights: ParentInsightsSummary = ParentInsightsSummary(emptyList(), emptyList(), 0),
     val selectedHat: PipHat = PipHat.NIGHTCAP,
     val selectedTheme: ClockTheme = ClockTheme.CLASSIC_WOOD,
+    val selectedDialStyle: DialStyle = DialStyle.ARABIC,
     val selectedChimePack: ChimePack = ChimePack.MARIMBA,
     val currentQuest: StoryQuest? = null,
     val questAttemptCount: Int = 0,
     val readGuessHour12: Int = 12,
+    val readGuessHour24: Int = 12,
     val readGuessMinute: Int = 0,
     val feedback: DiagnosticFeedback? = null,
     val isCelebrating: Boolean = false,
@@ -88,6 +106,9 @@ data class ClockUiState(
             currentQuest?.type == QuestType.READ_CLOCK &&
             feedback?.isCorrect != true
 
+    val activeStageHasNoPeekStar: Boolean
+        get() = activeStage.number in noPeekStages
+
     fun stageCompletedCount(stage: SkillStage): Int {
         val stageIds = QuestRepository.questsForStage(stage).map { it.id }.toSet()
         return completedQuestIds.count { it in stageIds }
@@ -110,9 +131,16 @@ class ClockViewModel(
     private var lastSnapBucket: Int = -1
     private var celebrationJob: Job? = null
     private var noticeJob: Job? = null
+    private var liveClockJob: Job? = null
+    private var isAppInForeground: Boolean = true
+
+    private var proceduralSeedCounter: Long = 100L
+    private var questsSinceLastReview: Int = 2
+    private var noPeekCleanCountByStage: MutableMap<Int, Int> = mutableMapOf()
 
     init {
         syncSoundEngineSettings(_uiState.value)
+        recordTodayPracticedIfNeeded()
     }
 
     private fun buildUiStateFromSchema(source: ProgressSchemaV2): ClockUiState {
@@ -121,19 +149,47 @@ class ClockViewModel(
         return ClockUiState(
             totalMinutes = 8f * 60f,
             mode = AppMode.EXPLORE,
+            isLiveNowMode = false,
             activeStage = profile.activeStage,
             magicPeekEnabled = settings.showMagicPeekDefault,
             showDigitalBridge = settings.showDigitalBridge,
+            use24HourFormat = settings.use24HourFormat,
             voiceEnabled = settings.voiceEnabled,
             soundEffectsEnabled = settings.soundEffectsEnabled,
             stageLockedByParent = settings.stageLockedByParent,
+            activeProfileId = profile.id,
+            activeProfileName = profile.name,
+            profiles = source.profiles,
             totalStars = profile.totalStars,
             completedQuestIds = profile.completedQuestIds,
             firstTrySolvedByStage = profile.firstTrySolvedByStage,
+            noPeekStages = profile.noPeekStages,
+            practicedDaysCount = profile.practicedEpochDays.size,
+            insights = ProfileManager.computeInsights(profile),
             selectedHat = profile.selectedHat,
             selectedTheme = profile.selectedTheme,
+            selectedDialStyle = DialStyle.fromId(profile.selectedDialStyleId),
             selectedChimePack = profile.selectedChimePack
         )
+    }
+
+    private fun recordTodayPracticedIfNeeded() {
+        val today = timeProvider.currentEpochDay()
+        if (today <= 0L) return
+        val active = schema.activeProfile()
+        if (today !in active.practicedEpochDays) {
+            schema = schema.updateActiveProfile {
+                it.copy(practicedEpochDays = it.practicedEpochDays + today)
+            }
+            progressRepository.save(schema)
+            _uiState.update {
+                it.copy(
+                    practicedDaysCount = schema.activeProfile().practicedEpochDays.size,
+                    insights = ProfileManager.computeInsights(schema.activeProfile()),
+                    profiles = schema.profiles
+                )
+            }
+        }
     }
 
     private fun syncSoundEngineSettings(state: ClockUiState) {
@@ -142,39 +198,114 @@ class ClockViewModel(
         soundPort.chimePack = state.selectedChimePack
     }
 
-    private fun persist(state: ClockUiState) {
+    private fun persistFromUiAndSchema(
+        state: ClockUiState,
+        profileTransform: (ChildProfile) -> ChildProfile = { it }
+    ) {
         val today = timeProvider.currentEpochDay()
-        schema = schema.updateActiveProfile { profile ->
-            profile.copy(
-                activeStageNumber = state.activeStage.number,
-                totalStars = state.totalStars,
-                completedQuestIds = state.completedQuestIds,
-                firstTrySolvedByStage = state.firstTrySolvedByStage,
-                selectedHatId = state.selectedHat.id,
-                selectedThemeId = state.selectedTheme.id,
-                selectedChimePackId = state.selectedChimePack.id,
-                practicedEpochDays = profile.practicedEpochDays + today
+        schema = schema.updateActiveProfile { existing ->
+            val days = if (today > 0L) existing.practicedEpochDays + today else existing.practicedEpochDays
+            profileTransform(
+                existing.copy(
+                    activeStageNumber = state.activeStage.number,
+                    totalStars = state.totalStars,
+                    completedQuestIds = state.completedQuestIds,
+                    firstTrySolvedByStage = state.firstTrySolvedByStage,
+                    noPeekStages = state.noPeekStages,
+                    selectedHatId = state.selectedHat.id,
+                    selectedThemeId = state.selectedTheme.id,
+                    selectedDialStyleId = state.selectedDialStyle.id,
+                    selectedChimePackId = state.selectedChimePack.id,
+                    practicedEpochDays = days
+                )
             )
         }.copy(
             settings = schema.settings.copy(
                 showMagicPeekDefault = state.magicPeekEnabled,
                 showDigitalBridge = state.showDigitalBridge,
+                use24HourFormat = state.use24HourFormat,
                 voiceEnabled = state.voiceEnabled,
                 soundEffectsEnabled = state.soundEffectsEnabled,
                 stageLockedByParent = state.stageLockedByParent
             )
         )
         progressRepository.save(schema)
+        val updatedActive = schema.activeProfile()
+        _uiState.update {
+            it.copy(
+                profiles = schema.profiles,
+                practicedDaysCount = updatedActive.practicedEpochDays.size,
+                insights = ProfileManager.computeInsights(updatedActive)
+            )
+        }
     }
 
     fun onAppBackgrounded() {
+        isAppInForeground = false
         soundPort.stopSpeaking()
+        stopLiveTickerOnly()
+    }
+
+    fun onAppForegrounded() {
+        isAppInForeground = true
+        if (_uiState.value.isLiveNowMode && _uiState.value.mode == AppMode.EXPLORE) {
+            syncToLiveClockNow()
+            startLiveTicker()
+        }
     }
 
     /**
-     * Continuous 60fps geared drag update. Returns true when a mark-aligned snap boundary is crossed
-     * so the UI fires synchronized CLOCK_TICK haptics + coalesced wooden click sound.
+     * E3: 1-tap "Right Now!" live real-time sync in Explore mode.
      */
+    fun toggleLiveNowMode() {
+        val current = _uiState.value
+        if (current.mode != AppMode.EXPLORE) return
+        if (current.isLiveNowMode) {
+            exitLiveNowMode()
+            return
+        }
+        soundPort.playWoodenTick(accent = true)
+        val liveMins = ClockMath.normalizeMinutes(timeProvider.currentMinutesOfDay())
+        _uiState.update {
+            it.copy(
+                isLiveNowMode = true,
+                totalMinutes = liveMins,
+                feedback = null
+            )
+        }
+        speakExploreTime(liveMins, isLive = true)
+        if (isAppInForeground) {
+            startLiveTicker()
+        }
+    }
+
+    private fun exitLiveNowMode() {
+        stopLiveTickerOnly()
+        _uiState.update { it.copy(isLiveNowMode = false) }
+    }
+
+    private fun syncToLiveClockNow() {
+        val liveMins = ClockMath.normalizeMinutes(timeProvider.currentMinutesOfDay())
+        _uiState.update { it.copy(totalMinutes = liveMins) }
+    }
+
+    private fun startLiveTicker() {
+        stopLiveTickerOnly()
+        liveClockJob = viewModelScope.launch {
+            while (isActive && _uiState.value.isLiveNowMode && isAppInForeground) {
+                delay(15_000L)
+                if (_uiState.value.isLiveNowMode && isAppInForeground) {
+                    syncToLiveClockNow()
+                }
+            }
+        }
+    }
+
+    private fun stopLiveTickerOnly() {
+        liveClockJob?.cancel()
+        liveClockJob = null
+    }
+
     fun onClockDragDelta(deltaDegrees: Float, draggingHourHand: Boolean): Boolean {
         val current = _uiState.value
         if (current.mode == AppMode.STORY_QUEST && current.currentQuest?.type == QuestType.READ_CLOCK) {
@@ -202,6 +333,7 @@ class ClockViewModel(
             it.copy(
                 totalMinutes = updatedMinutes,
                 isDragging = true,
+                isLiveNowMode = false,
                 feedback = if (it.feedback?.isCorrect == false) null else it.feedback
             )
         }
@@ -210,9 +342,13 @@ class ClockViewModel(
 
     fun onClockDragStart() {
         soundPort.stopSpeaking()
+        // Touching any hand exits Live Sync immediately without fighting the child's finger!
+        if (_uiState.value.isLiveNowMode) {
+            stopLiveTickerOnly()
+        }
         val state = _uiState.value
         lastSnapBucket = ClockMath.snapBucketIndex(state.totalMinutes, state.activeStage.snapMinutes)
-        _uiState.update { it.copy(isDragging = true) }
+        _uiState.update { it.copy(isDragging = true, isLiveNowMode = false) }
     }
 
     fun onClockDragEnd() {
@@ -231,17 +367,10 @@ class ClockViewModel(
         }
         soundPort.playWoodenTick(accent = true)
         if (current.mode == AppMode.EXPLORE) {
-            val spoken = ClockMath.bilingualSpokenTime(
-                snapped,
-                hourOnlyMode = !current.activeStage.showMinuteHand
-            )
-            soundPort.speak("It's $spoken!")
+            speakExploreTime(snapped, isLive = false)
         }
     }
 
-    /**
-     * Stationary-tap only marimba numeral interaction (strictly suppressed during drag).
-     */
     fun onNumberTapped(hourNumber: Int) {
         val state = _uiState.value
         if (state.isDragging) return
@@ -271,6 +400,8 @@ class ClockViewModel(
         val period = ClockMath.timeOfDayPeriod(state.totalMinutes)
         val greeting = if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
             state.currentQuest.spokenPrompt
+        } else if (state.isLiveNowMode && !state.activeStage.showMinuteHand) {
+            "Right now! ${ClockMath.stage1LivePhrasing(state.totalMinutes)}"
         } else {
             when (period) {
                 TimeOfDayPeriod.NIGHT ->
@@ -278,7 +409,13 @@ class ClockViewModel(
                 TimeOfDayPeriod.DAWN ->
                     "Good morning! Turn the clock hands to play through my day!"
                 else ->
-                    "Hoo-hoo! It's ${ClockMath.bilingualSpokenTime(state.totalMinutes, !state.activeStage.showMinuteHand)}!"
+                    "Hoo-hoo! It's ${
+                        ClockMath.bilingualSpokenTime(
+                            state.totalMinutes,
+                            hourOnlyMode = !state.activeStage.showMinuteHand,
+                            use24Hour = state.use24HourFormat
+                        )
+                    }!"
             }
         }
         soundPort.speak(greeting)
@@ -290,18 +427,34 @@ class ClockViewModel(
         if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
             soundPort.speak(state.currentQuest.spokenPrompt)
         } else {
-            val spoken = ClockMath.bilingualSpokenTime(
-                state.totalMinutes,
-                hourOnlyMode = !state.activeStage.showMinuteHand
-            )
-            val period = ClockMath.timeOfDayPeriod(state.totalMinutes)
-            soundPort.speak("It's $spoken ${period.spokenPhrase}!")
+            speakExploreTime(state.totalMinutes, isLive = state.isLiveNowMode)
+        }
+    }
+
+    private fun speakExploreTime(minutes: Float, isLive: Boolean) {
+        val state = _uiState.value
+        if (isLive && !state.activeStage.showMinuteHand) {
+            soundPort.speak("Right now! ${ClockMath.stage1LivePhrasing(minutes)}")
+            return
+        }
+        val spoken = ClockMath.bilingualSpokenTime(
+            minutes,
+            hourOnlyMode = !state.activeStage.showMinuteHand,
+            use24Hour = state.use24HourFormat
+        )
+        val period = ClockMath.timeOfDayPeriod(minutes)
+        val prefix = if (isLive) "Right now, it's" else "It's"
+        if (state.use24HourFormat) {
+            soundPort.speak("$prefix $spoken!")
+        } else {
+            soundPort.speak("$prefix $spoken ${period.spokenPhrase}!")
         }
     }
 
     fun setMode(mode: AppMode) {
         if (mode == _uiState.value.mode) return
         cancelCelebrationJob()
+        stopLiveTickerOnly()
         if (mode == AppMode.STORY_QUEST) {
             val targetStage = _uiState.value.pendingStagePromotion ?: _uiState.value.activeStage
             startNextQuestForStage(targetStage)
@@ -311,6 +464,7 @@ class ClockViewModel(
             _uiState.update {
                 it.copy(
                     mode = AppMode.EXPLORE,
+                    isLiveNowMode = false,
                     activeStage = promoted ?: it.activeStage,
                     pendingStagePromotion = null,
                     feedback = null,
@@ -319,49 +473,104 @@ class ClockViewModel(
                 )
             }
             if (promoted != null) {
-                persist(_uiState.value)
+                persistFromUiAndSchema(_uiState.value)
             }
         }
     }
 
+    /**
+     * E1: Smart Quest Selection:
+     * 1. Surfaces a due Mistake Review quest (respecting >=2 cooldown & <=1-in-3 cap).
+     * 2. Serves uncompleted curated quests for the stage.
+     * 3. Generates fresh infinite procedural quests once curated quests are complete!
+     */
     fun startNextQuestForStage(stage: SkillStage) {
         cancelCelebrationJob()
+        stopLiveTickerOnly()
         val effectiveStage = _uiState.value.pendingStagePromotion ?: stage
-        val quests = QuestRepository.questsForStage(effectiveStage)
+        val profile = schema.activeProfile()
         val completed = _uiState.value.completedQuestIds
-        val currentId = _uiState.value.currentQuest?.id
-        val next = quests.firstOrNull { it.id !in completed && it.id != currentId }
-            ?: quests.firstOrNull { it.id != currentId }
-            ?: quests.first()
+        val currentQuest = _uiState.value.currentQuest
+        val use24 = _uiState.value.use24HourFormat
 
-        val initialGuessHour = ((ClockMath.hour12(next.targetTotalMinutes) + 2) % 12).let {
+        val dueMistake = QuestEngine.nextDueMistake(
+            queue = profile.mistakeQueue,
+            stage = effectiveStage,
+            questsSinceLastReview = questsSinceLastReview
+        )
+
+        val next = when {
+            dueMistake != null -> {
+                questsSinceLastReview = 0
+                QuestEngine.buildMistakeReviewQuest(dueMistake, use24Hour = use24)
+            }
+            else -> {
+                questsSinceLastReview++
+                val curated = QuestRepository.questsForStage(effectiveStage)
+                val nextCurated = curated.firstOrNull { it.id !in completed && it.id != currentQuest?.id }
+                nextCurated ?: QuestEngine.generateProceduralQuest(
+                    stage = effectiveStage,
+                    seed = ++proceduralSeedCounter * 7919L + effectiveStage.number * 37L + profile.totalStars * 13L,
+                    previousTargetMinutes = currentQuest?.targetTotalMinutes,
+                    use24Hour = use24
+                )
+            }
+        }
+
+        launchQuest(next, effectiveStage, applyPendingPromotion = _uiState.value.pendingStagePromotion != null)
+    }
+
+    /**
+     * E6: 1-tap "Practice Trap" launched directly from Parent Corner Insights!
+     */
+    fun startTrapPractice(tag: MisconceptionTag) {
+        cancelCelebrationJob()
+        stopLiveTickerOnly()
+        val state = _uiState.value
+        val trapQuest = QuestEngine.buildTargetedTrapQuest(
+            tag = tag,
+            activeStage = state.activeStage,
+            seed = ++proceduralSeedCounter * 4099L + tag.ordinal * 17L,
+            use24Hour = state.use24HourFormat
+        )
+        _uiState.update { it.copy(showParentCornerSheet = false) }
+        launchQuest(trapQuest, trapQuest.stage, applyPendingPromotion = false)
+    }
+
+    private fun launchQuest(
+        next: StoryQuest,
+        effectiveStage: SkillStage,
+        applyPendingPromotion: Boolean
+    ) {
+        val initialGuessHour12 = ((ClockMath.hour12(next.targetTotalMinutes) + 2) % 12).let {
             if (it == 0) 12 else it
         }
+        val initialGuessHour24 = (ClockMath.hour24(next.targetTotalMinutes) + 2) % 24
         val initialGuessMinute = if (effectiveStage == SkillStage.STAGE_5_EXACT_MINUTES) {
-            // Start near a round 5-min anchor so Stage 5 kids never face 48 taps
             ((ClockMath.minute(next.targetTotalMinutes) / 5) * 5 + 15) % 60
         } else {
             0
         }
 
-        val stagePromotedNow = _uiState.value.pendingStagePromotion != null
         _uiState.update {
             it.copy(
                 mode = AppMode.STORY_QUEST,
+                isLiveNowMode = false,
                 activeStage = effectiveStage,
                 pendingStagePromotion = null,
                 currentQuest = next,
                 questAttemptCount = 0,
                 totalMinutes = next.startTotalMinutes,
-                readGuessHour12 = initialGuessHour,
+                readGuessHour12 = initialGuessHour12,
+                readGuessHour24 = initialGuessHour24,
                 readGuessMinute = initialGuessMinute,
                 feedback = null,
                 isCelebrating = false,
                 unlockQueue = emptyList()
             )
         }
-        if (stagePromotedNow) {
-            persist(_uiState.value)
+        if (applyPendingPromotion) {
+            persistFromUiAndSchema(_uiState.value)
         }
         soundPort.speak(next.spokenPrompt)
     }
@@ -369,8 +578,14 @@ class ClockViewModel(
     fun adjustReadGuessHour(delta: Int) {
         soundPort.playWoodenTick(accent = true)
         _uiState.update { state ->
-            val next = ((state.readGuessHour12 - 1 + delta) % 12 + 12) % 12 + 1
-            state.copy(readGuessHour12 = next, feedback = null)
+            if (state.use24HourFormat) {
+                val next24 = ((state.readGuessHour24 + delta) % 24 + 24) % 24
+                val next12 = (next24 % 12).let { if (it == 0) 12 else it }
+                state.copy(readGuessHour24 = next24, readGuessHour12 = next12, feedback = null)
+            } else {
+                val next12 = ((state.readGuessHour12 - 1 + delta) % 12 + 12) % 12 + 1
+                state.copy(readGuessHour12 = next12, readGuessHour24 = next12 % 12, feedback = null)
+            }
         }
     }
 
@@ -380,9 +595,6 @@ class ClockViewModel(
         adjustReadGuessMinuteByDelta(deltaStep * step)
     }
 
-    /**
-     * Adjusts minute guess by an exact signed minute delta (enables ±5 and ±1 steppers in Stage 5).
-     */
     fun adjustReadGuessMinuteByDelta(deltaMinutes: Int) {
         soundPort.playWoodenTick(accent = deltaMinutes % 5 == 0)
         _uiState.update { state ->
@@ -398,30 +610,65 @@ class ClockViewModel(
 
         val snappedMinutes = ClockMath.snapMinutesForStage(state.totalMinutes, quest.stage)
         val feedback = when (quest.type) {
-            QuestType.SET_CLOCK -> ClockMath.evaluateSetClockQuest(snappedMinutes, quest)
+            QuestType.SET_CLOCK -> ClockMath.evaluateSetClockQuest(
+                currentTotalMinutes = snappedMinutes,
+                quest = quest,
+                use24Hour = state.use24HourFormat
+            )
             QuestType.READ_CLOCK -> ClockMath.evaluateReadClockQuest(
                 guessedHour12 = state.readGuessHour12,
                 guessedMinute = state.readGuessMinute,
-                quest = quest
+                quest = quest,
+                use24Hour = state.use24HourFormat,
+                guessedHour24 = if (state.use24HourFormat) state.readGuessHour24 else null
             )
         }
+
+        val activeProfile = schema.activeProfile()
+        val isFirstTry = state.questAttemptCount == 0
 
         if (feedback.isCorrect) {
             soundPort.playCelebration()
 
-            val wasAlreadyCompleted = quest.id in state.completedQuestIds
-            val isFirstTry = state.questAttemptCount == 0
-            // Anti-star-farming: replays celebrate warmly with 0 extra stars!
-            val earnedStars = if (wasAlreadyCompleted) 0 else 1
-            val newStars = state.totalStars + earnedStars
-            val newCompleted = state.completedQuestIds + quest.id
+            val wasAlreadyCompleted = quest.source == QuestSource.CURATED && quest.id in state.completedQuestIds
+            var nextProceduralCounter = activeProfile.proceduralSolvedSinceStar
+            val earnedStars = when (quest.source) {
+                QuestSource.CURATED -> if (wasAlreadyCompleted) 0 else 1
+                QuestSource.MISTAKE_REVIEW -> 1
+                QuestSource.CUSTOM_ROUTINE -> if (quest.id in state.completedQuestIds) 0 else 1
+                QuestSource.PROCEDURAL -> {
+                    nextProceduralCounter += 1
+                    if (nextProceduralCounter >= 2) {
+                        nextProceduralCounter = 0
+                        1
+                    } else {
+                        0
+                    }
+                }
+            }
 
-            // Count first-try solves across curated, clean retries, and (in Sprint 2) procedural quests
+            val newStars = state.totalStars + earnedStars
+            val newCompleted = if (quest.source == QuestSource.CURATED || quest.source == QuestSource.CUSTOM_ROUTINE) {
+                state.completedQuestIds + quest.id
+            } else {
+                state.completedQuestIds
+            }
+
             val currentStageFirstTry = state.firstTrySolvedByStage[state.activeStage.number] ?: 0
             val updatedFirstTryMap = if (isFirstTry) {
                 state.firstTrySolvedByStage + (state.activeStage.number to (currentStageFirstTry + 1))
             } else {
                 state.firstTrySolvedByStage
+            }
+
+            // Silent No-Peek Star: awarded when child gets 3 first-try solves in a stage with X-Ray OFF
+            var updatedNoPeekStages = state.noPeekStages
+            if (isFirstTry && !state.magicPeekEnabled) {
+                val count = (noPeekCleanCountByStage[state.activeStage.number] ?: 0) + 1
+                noPeekCleanCountByStage[state.activeStage.number] = count
+                if (count >= 3) {
+                    updatedNoPeekStages = updatedNoPeekStages + state.activeStage.number
+                }
             }
 
             val finalFeedback = if (wasAlreadyCompleted) {
@@ -439,7 +686,7 @@ class ClockViewModel(
                 unlockToasts += detectAllNewUnlocks(oldStars = state.totalStars, newStars = newStars)
             }
 
-            // Defer stage promotion until child taps "Next Adventure!" (never mutate activeStage mid-celebration!)
+            // Defer stage promotion until child taps "Next Adventure!"
             val stageQuests = QuestRepository.questsForStage(state.activeStage)
             val allCuratedSolved = stageQuests.all { it.id in newCompleted }
             val enoughCleanSolves = (updatedFirstTryMap[state.activeStage.number] ?: 0) >= 3
@@ -460,19 +707,35 @@ class ClockViewModel(
                 )
             }
 
+            val updatedQueue = QuestEngine.onQuestSolved(activeProfile.mistakeQueue, quest)
+            val updatedStats = ProfileManager.recordAttemptResult(
+                stats = activeProfile.misconceptionStats,
+                stage = quest.stage,
+                isCorrect = true,
+                isFirstTry = isFirstTry,
+                misconceptionTag = null
+            )
+
             _uiState.update {
                 it.copy(
                     totalMinutes = quest.targetTotalMinutes,
                     totalStars = newStars,
                     completedQuestIds = newCompleted,
                     firstTrySolvedByStage = updatedFirstTryMap,
+                    noPeekStages = updatedNoPeekStages,
                     pendingStagePromotion = candidateNextStage,
                     feedback = finalFeedback,
                     isCelebrating = true,
                     unlockQueue = unlockToasts
                 )
             }
-            persist(_uiState.value)
+            persistFromUiAndSchema(_uiState.value) { profile ->
+                profile.copy(
+                    mistakeQueue = updatedQueue,
+                    misconceptionStats = updatedStats,
+                    proceduralSolvedSinceStar = nextProceduralCounter
+                )
+            }
 
             cancelCelebrationJob()
             celebrationJob = viewModelScope.launch {
@@ -482,13 +745,31 @@ class ClockViewModel(
         } else {
             soundPort.playGentleNudge()
             soundPort.speak(feedback.spokenHint)
+            val tag = feedback.misconceptionTag ?: MisconceptionTag.HOUR_OFF
+            val updatedQueue = QuestEngine.recordMistake(activeProfile.mistakeQueue, quest, tag)
+            val updatedStats = ProfileManager.recordAttemptResult(
+                stats = activeProfile.misconceptionStats,
+                stage = quest.stage,
+                isCorrect = false,
+                isFirstTry = false,
+                misconceptionTag = tag
+            )
+            val nextAttemptCount = state.questAttemptCount + 1
+            // Auto-enable X-Ray on gentle coaching nudge (especially after 2 misses)
+            val autoShowPeek = state.magicPeekEnabled || nextAttemptCount >= 1
+
             _uiState.update {
                 it.copy(
                     totalMinutes = if (quest.type == QuestType.SET_CLOCK) snappedMinutes else it.totalMinutes,
-                    questAttemptCount = it.questAttemptCount + 1,
+                    questAttemptCount = nextAttemptCount,
                     feedback = feedback,
-                    // Automatically show Magic Peek X-Ray scaffold on Control-of-Error nudge!
-                    magicPeekEnabled = true
+                    magicPeekEnabled = autoShowPeek
+                )
+            }
+            persistFromUiAndSchema(_uiState.value) { profile ->
+                profile.copy(
+                    mistakeQueue = updatedQueue,
+                    misconceptionStats = updatedStats
                 )
             }
         }
@@ -509,10 +790,6 @@ class ClockViewModel(
                 }
             }
         }
-    }
-
-    fun dismissCurrentUnlockToast() {
-        _uiState.update { it.copy(unlockQueue = it.unlockQueue.drop(1)) }
     }
 
     fun onLockedToyboxItemTapped(itemName: String, starsRequired: Int) {
@@ -536,7 +813,10 @@ class ClockViewModel(
             unlocks += UnlockToast("New Pip Hat: ${it.displayName}!", UnlockToastTarget.TOYBOX)
         }
         ClockTheme.entries.filter { it.starsRequired in (oldStars + 1)..newStars }.forEach {
-            unlocks += UnlockToast("New Clock Dial: ${it.displayName}!", UnlockToastTarget.TOYBOX)
+            unlocks += UnlockToast("New Clock Theme: ${it.displayName}!", UnlockToastTarget.TOYBOX)
+        }
+        DialStyle.entries.filter { it.starsRequired in (oldStars + 1)..newStars }.forEach {
+            unlocks += UnlockToast("New Wall Clock: ${it.displayName}!", UnlockToastTarget.TOYBOX)
         }
         ChimePack.entries.filter { it.starsRequired in (oldStars + 1)..newStars }.forEach {
             unlocks += UnlockToast("New Sound: ${it.displayName}!", UnlockToastTarget.TOYBOX)
@@ -544,16 +824,66 @@ class ClockViewModel(
         return unlocks
     }
 
+    // ==================== E6: Offline Multi-Child Profiles ====================
+
+    fun addProfile(name: String, avatarId: String = ProfileManager.AVATARS[schema.profiles.size % ProfileManager.AVATARS.size].first) {
+        if (schema.profiles.size >= ProgressSchemaV2.MAX_PROFILES) return
+        cancelCelebrationJob()
+        stopLiveTickerOnly()
+        soundPort.stopSpeaking()
+        schema = ProfileManager.addProfile(schema, name, avatarId)
+        progressRepository.save(schema)
+        noPeekCleanCountByStage.clear()
+        val nextState = buildUiStateFromSchema(schema).copy(showParentCornerSheet = _uiState.value.showParentCornerSheet)
+        _uiState.value = nextState
+        syncSoundEngineSettings(nextState)
+    }
+
+    fun switchProfile(profileId: String) {
+        if (profileId == schema.activeProfileId) return
+        cancelCelebrationJob()
+        stopLiveTickerOnly()
+        soundPort.stopSpeaking()
+        lastSnapBucket = -1
+        noPeekCleanCountByStage.clear()
+        schema = ProfileManager.switchProfile(schema, profileId)
+        progressRepository.save(schema)
+        val nextState = buildUiStateFromSchema(schema).copy(showParentCornerSheet = _uiState.value.showParentCornerSheet)
+        _uiState.value = nextState
+        syncSoundEngineSettings(nextState)
+        recordTodayPracticedIfNeeded()
+    }
+
+    fun deleteProfile(profileId: String) {
+        if (schema.profiles.size <= 1) return
+        cancelCelebrationJob()
+        stopLiveTickerOnly()
+        soundPort.stopSpeaking()
+        schema = ProfileManager.deleteProfile(schema, profileId)
+        progressRepository.save(schema)
+        val nextState = buildUiStateFromSchema(schema).copy(showParentCornerSheet = _uiState.value.showParentCornerSheet)
+        _uiState.value = nextState
+        syncSoundEngineSettings(nextState)
+    }
+
+    // ==================== Scaffolds, Audio & Settings ====================
+
     fun toggleMagicPeek() {
         soundPort.playWoodenTick(accent = false)
         _uiState.update { it.copy(magicPeekEnabled = !it.magicPeekEnabled) }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun toggleDigitalBridge() {
         soundPort.playWoodenTick(accent = false)
         _uiState.update { it.copy(showDigitalBridge = !it.showDigitalBridge) }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
+    }
+
+    fun setUse24HourFormat(enabled: Boolean) {
+        soundPort.playWoodenTick(accent = false)
+        _uiState.update { it.copy(use24HourFormat = enabled) }
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun toggleMuteAll() {
@@ -563,25 +893,29 @@ class ClockViewModel(
         }
         syncSoundEngineSettings(_uiState.value)
         if (!nextEnabled) soundPort.stopSpeaking()
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun setVoiceEnabled(enabled: Boolean) {
         _uiState.update { it.copy(voiceEnabled = enabled) }
         syncSoundEngineSettings(_uiState.value)
         if (!enabled) soundPort.stopSpeaking()
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun setSoundEffectsEnabled(enabled: Boolean) {
         _uiState.update { it.copy(soundEffectsEnabled = enabled) }
         syncSoundEngineSettings(_uiState.value)
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun selectStageFromParent(stage: SkillStage, lockStage: Boolean = _uiState.value.stageLockedByParent) {
         cancelCelebrationJob()
-        val snapped = ClockMath.snapMinutesForStage(_uiState.value.totalMinutes, stage)
+        val snapped = if (_uiState.value.isLiveNowMode) {
+            _uiState.value.totalMinutes
+        } else {
+            ClockMath.snapMinutesForStage(_uiState.value.totalMinutes, stage)
+        }
         lastSnapBucket = ClockMath.snapBucketIndex(snapped, stage.snapMinutes)
         _uiState.update {
             it.copy(
@@ -593,7 +927,7 @@ class ClockViewModel(
                 isCelebrating = false
             )
         }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
         if (_uiState.value.mode == AppMode.STORY_QUEST) {
             startNextQuestForStage(stage)
         }
@@ -601,7 +935,7 @@ class ClockViewModel(
 
     fun setStageLockedByParent(locked: Boolean) {
         _uiState.update { it.copy(stageLockedByParent = locked) }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun selectHat(hat: PipHat) {
@@ -617,7 +951,7 @@ class ClockViewModel(
                 lockedItemNotice = null
             )
         }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun selectTheme(theme: ClockTheme) {
@@ -627,7 +961,17 @@ class ClockViewModel(
         }
         soundPort.playWoodenTick(accent = true)
         _uiState.update { it.copy(selectedTheme = theme, lockedItemNotice = null) }
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
+    }
+
+    fun selectDialStyle(style: DialStyle) {
+        if (_uiState.value.totalStars < style.starsRequired) {
+            onLockedToyboxItemTapped(style.displayName, style.starsRequired)
+            return
+        }
+        soundPort.playWoodenTick(accent = true)
+        _uiState.update { it.copy(selectedDialStyle = style, lockedItemNotice = null) }
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun selectChimePack(pack: ChimePack) {
@@ -638,7 +982,7 @@ class ClockViewModel(
         _uiState.update { it.copy(selectedChimePack = pack, lockedItemNotice = null) }
         syncSoundEngineSettings(_uiState.value)
         soundPort.playNumberChime(8)
-        persist(_uiState.value)
+        persistFromUiAndSchema(_uiState.value)
     }
 
     fun openToybox(open: Boolean) {
@@ -656,8 +1000,10 @@ class ClockViewModel(
 
     fun resetProgress() {
         cancelCelebrationJob()
+        stopLiveTickerOnly()
         soundPort.stopSpeaking()
         lastSnapBucket = -1
+        noPeekCleanCountByStage.clear()
         schema = progressRepository.resetActiveProfilePreservingSettings()
         val fresh = buildUiStateFromSchema(schema)
         _uiState.value = fresh
@@ -672,6 +1018,7 @@ class ClockViewModel(
     override fun onCleared() {
         super.onCleared()
         cancelCelebrationJob()
+        stopLiveTickerOnly()
         noticeJob?.cancel()
         soundPort.release()
     }

@@ -101,6 +101,13 @@ enum class QuestType {
     READ_CLOCK
 }
 
+enum class QuestSource {
+    CURATED,
+    PROCEDURAL,
+    MISTAKE_REVIEW,
+    CUSTOM_ROUTINE
+}
+
 enum class PipMood {
     SLEEPY,
     WAKING,
@@ -142,6 +149,36 @@ enum class ClockTheme(
     }
 }
 
+/**
+ * Orthogonal real-world wall-clock face styles (E3 Real-World Transfer).
+ * Star thresholds (0, 12, 18, 25) have zero collisions with v1 unlocks (0..14).
+ */
+enum class DialStyle(
+    val id: String,
+    val displayName: String,
+    val starsRequired: Int,
+    val monochromeHands: Boolean = false
+) {
+    ARABIC("arabic", "Storybook 1–12", 0, monochromeHands = false),
+    CLASSIC_MONOCHROME("classic_monochrome", "Classic Classroom", 12, monochromeHands = true),
+    MINIMAL_12_3_6_9("minimal_12_3_6_9", "Minimal 12·3·6·9", 18, monochromeHands = false),
+    ROMAN("roman", "Roman Wall Clock", 25, monochromeHands = false);
+
+    fun numeralLabel(hour: Int): String? = when (this) {
+        ARABIC, CLASSIC_MONOCHROME -> hour.toString()
+        MINIMAL_12_3_6_9 -> if (hour in setOf(12, 3, 6, 9)) hour.toString() else null
+        ROMAN -> ROMAN_NUMERALS[(hour - 1).coerceIn(0, 11)]
+    }
+
+    companion object {
+        private val ROMAN_NUMERALS = listOf(
+            "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X", "XI", "XII"
+        )
+
+        fun fromId(id: String?): DialStyle = entries.firstOrNull { it.id == id } ?: ARABIC
+    }
+}
+
 enum class ChimePack(
     val id: String,
     val displayName: String,
@@ -163,7 +200,12 @@ enum class MisconceptionTag(val label: String) {
     HAND_SWAP("Swapping hour & minute hands"),
     LITERAL_MINUTE_NUMERAL("Reading 1–12 literally as minutes"),
     MINUTE_OFF("Minute hand placement"),
-    HOUR_OFF("Hour hand placement")
+    HOUR_OFF("Hour hand placement");
+
+    companion object {
+        fun fromNameOrNull(name: String?): MisconceptionTag? =
+            entries.firstOrNull { it.name == name }
+    }
 }
 
 data class StoryQuest(
@@ -176,7 +218,9 @@ data class StoryQuest(
     val prompt: String,
     val spokenPrompt: String,
     val celebrationText: String,
-    val emoji: String
+    val emoji: String,
+    val source: QuestSource = QuestSource.CURATED,
+    val reviewMisconceptionTag: MisconceptionTag? = null
 )
 
 data class DiagnosticFeedback(
@@ -191,11 +235,6 @@ data class DiagnosticFeedback(
 
 /**
  * Single-source geared clock math driven purely from one continuous totalMinutes value in [0f, 1440f).
- *
- * Non-negotiable invariant:
- *   hourAngleDegrees   = (normalized % 720f) * 0.5f
- *   minuteAngleDegrees = (normalized % 60f) * 6f
- * Hands are never decoupled.
  */
 object ClockMath {
 
@@ -216,10 +255,6 @@ object ClockMath {
         return (norm % 60f) * 6f
     }
 
-    /**
-     * Exact continuous Hour-Zone ownership [1..12], guaranteed 100% consistent with [discreteTotalMinutes].
-     * At 4:59.6 (totalMinutes = 299.6f), both continuousHourZone and hour12 report 4 (4:59).
-     */
     fun continuousHourZone(totalMinutes: Float): Int {
         val h = (discreteTotalMinutes(totalMinutes) / 60) % 12
         return if (h == 0) 12 else h
@@ -263,15 +298,26 @@ object ClockMath {
         }
     }
 
-    fun formatDigital(totalMinutes: Float, stage: SkillStage? = null): String {
-        val h = hour12(totalMinutes)
-        val m = if (stage == SkillStage.STAGE_1_HOURS) 0 else minute(totalMinutes)
-        return "$h:${m.toString().padStart(2, '0')}"
+    fun formatDigital(
+        totalMinutes: Float,
+        stage: SkillStage? = null,
+        use24Hour: Boolean = false,
+        preserveExactMinutes: Boolean = false
+    ): String {
+        val h = if (use24Hour) hour24(totalMinutes) else hour12(totalMinutes)
+        val m = if (stage == SkillStage.STAGE_1_HOURS && !preserveExactMinutes) 0 else minute(totalMinutes)
+        val hStr = if (use24Hour) h.toString().padStart(2, '0') else h.toString()
+        return "$hStr:${m.toString().padStart(2, '0')}"
     }
 
     fun formatAmPm(totalMinutes: Float): String = if (isAm(totalMinutes)) "AM" else "PM"
 
-    fun spokenTime(totalMinutes: Float, hourOnlyMode: Boolean = false): String {
+    fun spokenTime(
+        totalMinutes: Float,
+        hourOnlyMode: Boolean = false,
+        use24Hour: Boolean = false
+    ): String {
+        if (use24Hour) return spokenTime24(totalMinutes, hourOnlyMode)
         val h = hour12(totalMinutes)
         val m = if (hourOnlyMode) 0 else minute(totalMinutes)
         val nextH = if (h == 12) 1 else h + 1
@@ -286,10 +332,28 @@ object ClockMath {
     }
 
     /**
-     * Bilingual time phrasing pairing digital pronunciation with idiom for :15, :30, :45
-     * (e.g., "4 45, also called quarter to 5") to prevent the age-6 quarter-to trap.
+     * Natural 24-hour spoken time (never awkward "16 o'clock").
      */
-    fun bilingualSpokenTime(totalMinutes: Float, hourOnlyMode: Boolean = false): String {
+    fun spokenTime24(totalMinutes: Float, hourOnlyMode: Boolean = false): String {
+        val h24 = hour24(totalMinutes)
+        val m = if (hourOnlyMode) 0 else minute(totalMinutes)
+        return when {
+            h24 == 0 && m == 0 -> "midnight, zero hundred"
+            h24 == 12 && m == 0 -> "12 noon"
+            m == 0 -> "$h24 hundred hours"
+            h24 == 0 && m < 10 -> "zero oh $m"
+            h24 == 0 -> "zero $m"
+            m < 10 -> "$h24 oh $m"
+            else -> "$h24 $m"
+        }
+    }
+
+    fun bilingualSpokenTime(
+        totalMinutes: Float,
+        hourOnlyMode: Boolean = false,
+        use24Hour: Boolean = false
+    ): String {
+        if (use24Hour) return spokenTime24(totalMinutes, hourOnlyMode)
         val h = hour12(totalMinutes)
         val m = if (hourOnlyMode) 0 else minute(totalMinutes)
         val nextH = if (h == 12) 1 else h + 1
@@ -297,14 +361,19 @@ object ClockMath {
             15 -> "$h 15, also called quarter past $h"
             30 -> "$h 30, also called half past $h"
             45 -> "$h 45, also called quarter to $nextH"
-            else -> spokenTime(totalMinutes, hourOnlyMode)
+            else -> spokenTime(totalMinutes, hourOnlyMode, use24Hour = false)
         }
     }
 
-    /**
-     * Compact bilingual visual label for Explore chip when on quarter/half marks.
-     */
-    fun bilingualChipLabel(totalMinutes: Float, hourOnlyMode: Boolean = false): String {
+    fun bilingualChipLabel(
+        totalMinutes: Float,
+        hourOnlyMode: Boolean = false,
+        use24Hour: Boolean = false
+    ): String {
+        if (use24Hour) {
+            val digital = formatDigital(totalMinutes, if (hourOnlyMode) SkillStage.STAGE_1_HOURS else null, use24Hour = true)
+            return "$digital (24h)"
+        }
         val h = hour12(totalMinutes)
         val m = if (hourOnlyMode) 0 else minute(totalMinutes)
         val nextH = if (h == 12) 1 else h + 1
@@ -317,8 +386,20 @@ object ClockMath {
     }
 
     /**
-     * Shortest signed angular delta in [-180f, 180f] from [fromDeg] to [toDeg].
+     * Honest Stage 1 "Right Now!" live-mode 3-band phrasing (never fakes 4:47 as 4:00).
      */
+    fun stage1LivePhrasing(totalMinutes: Float): String {
+        val h = hour12(totalMinutes)
+        val m = minute(totalMinutes)
+        val nextH = if (h == 12) 1 else h + 1
+        return when (m) {
+            0 -> "Right on $h o'clock!"
+            in 1..9 -> "Just past $h o'clock!"
+            in 10..44 -> "Between $h and $nextH — still in $h's yard!"
+            else -> "Almost $nextH o'clock — still in $h's yard!"
+        }
+    }
+
     fun shortestAngularDelta(fromDeg: Float, toDeg: Float): Float {
         var delta = (toDeg - fromDeg) % 360f
         if (delta > 180f) delta -= 360f
@@ -326,9 +407,6 @@ object ClockMath {
         return delta
     }
 
-    /**
-     * Shortest signed minute delta on the 24-hour circle in [-720f, 720f].
-     */
     fun shortestMinuteDelta(fromMinutes: Float, toMinutes: Float): Float {
         var delta = (normalizeMinutes(toMinutes) - normalizeMinutes(fromMinutes)) % MINUTES_PER_DAY
         if (delta > MINUTES_PER_HALF_DAY) delta -= MINUTES_PER_DAY
@@ -336,62 +414,39 @@ object ClockMath {
         return delta
     }
 
-    /**
-     * Applies a minute-hand angular movement (360 deg = 60 min) to continuous geared totalMinutes.
-     */
     fun applyMinuteHandDelta(currentTotalMinutes: Float, deltaDegrees: Float): Float {
         return normalizeMinutes(currentTotalMinutes + deltaDegrees / 6f)
     }
 
-    /**
-     * Applies an hour-hand angular movement (360 deg = 720 min) to continuous geared totalMinutes.
-     */
     fun applyHourHandDelta(currentTotalMinutes: Float, deltaDegrees: Float): Float {
         return normalizeMinutes(currentTotalMinutes + deltaDegrees * 2f)
     }
 
-    /**
-     * Snaps continuous minutes to the active Montessori stage increment.
-     */
     fun snapMinutesForStage(totalMinutes: Float, stage: SkillStage): Float {
         val step = stage.snapMinutes.toFloat()
         val snapped = (totalMinutes / step).roundToInt() * step
         return normalizeMinutes(snapped)
     }
 
-    /**
-     * Mark-aligned snap bucket index using floor so haptic detents fire RIGHT ON the marks
-     * (:00, :30, :15/:45, :05..:55) rather than halfway between marks.
-     */
     fun snapBucketIndex(totalMinutes: Float, stepMinutes: Int): Int {
         val norm = normalizeMinutes(totalMinutes)
         val totalBuckets = 1440 / stepMinutes
         return floor((norm + FLOOR_EPSILON) / stepMinutes.toFloat()).toInt() % totalBuckets
     }
 
-    /**
-     * Returns true when dragging from [prevMinutes] to [nextMinutes] crossed an exact hour mark (:00).
-     */
     fun crossedHourMark(prevMinutes: Float, nextMinutes: Float): Boolean {
         return snapBucketIndex(prevMinutes, 60) != snapBucketIndex(nextMinutes, 60)
     }
 
-    /**
-     * Shortest circular minute distance on [0..59], properly handling 12 o'clock (0 / 60) wrap.
-     */
     fun circularMinuteDistance(a: Int, b: Int): Int {
         val diff = abs(((a % 60) + 60) % 60 - ((b % 60) + 60) % 60)
         return min(diff, 60 - diff)
     }
 
-    /**
-     * Montessori "Control of Error" evaluator for SET_CLOCK quests.
-     * Matches modulo 12 hours (analog face equivalence) and provides specific, palette-agnostic,
-     * encouraging coaching with Destination Rule support for quarter-to.
-     */
     fun evaluateSetClockQuest(
         currentTotalMinutes: Float,
-        quest: StoryQuest
+        quest: StoryQuest,
+        use24Hour: Boolean = false
     ): DiagnosticFeedback {
         val targetH = hour12(quest.targetTotalMinutes)
         val targetM = if (quest.stage == SkillStage.STAGE_1_HOURS) 0 else minute(quest.targetTotalMinutes)
@@ -407,18 +462,26 @@ object ClockMath {
         if (isExactMatch) {
             val spoken = bilingualSpokenTime(
                 quest.targetTotalMinutes,
-                hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS
+                hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS,
+                use24Hour = use24Hour
             )
+            // E7: Gentle AM/PM sky-awareness tip in Stages 3–5 (never fails a 12-hour analog match!)
+            val amPmMismatch = quest.stage.number >= 3 && isAm(currentTotalMinutes) != isAm(quest.targetTotalMinutes)
+            val skyNote = if (amPmMismatch) {
+                val targetPeriod = timeOfDayPeriod(quest.targetTotalMinutes).spokenPhrase
+                " Watch the sky shift to $targetPeriod!"
+            } else {
+                ""
+            }
             return DiagnosticFeedback(
                 isCorrect = true,
                 headline = quest.celebrationText,
-                spokenHint = "Hoo-hoo! ${quest.celebrationText} You set $spoken!"
+                spokenHint = "Hoo-hoo! ${quest.celebrationText} You set $spoken!$skyNote"
             )
         }
 
         val nextTargetH = if (targetH == 12) 1 else targetH + 1
 
-        // Stage 1: Hour-hand only gentle guidance
         if (quest.stage == SkillStage.STAGE_1_HOURS) {
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -429,7 +492,6 @@ object ClockMath {
             )
         }
 
-        // Quarter-to forward-looking trap (e.g., setting 5:45 when asked for quarter to 5 / 4:45)
         if (targetM == 45 && currentM == 45 && currentH == nextTargetH) {
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -441,7 +503,6 @@ object ClockMath {
             )
         }
 
-        // Classic 1st-grade bug: setting 5:55 instead of 4:55 (hour-zone overshoot)
         if (currentM == targetM && currentH == nextTargetH && targetM >= 40) {
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -452,7 +513,6 @@ object ClockMath {
             )
         }
 
-        // Swapped hands detection with mod-60 wrap around 12
         val currentHourAsMin = (currentH % 12) * 5
         val targetHourAsMin = (targetH % 12) * 5
         if (circularMinuteDistance(currentHourAsMin, targetM) <= 5 &&
@@ -469,7 +529,6 @@ object ClockMath {
             )
         }
 
-        // Right hour, off on minutes
         if (currentH == targetH) {
             val minuteTip = when {
                 targetM == 0 -> "Great hour! Point the long star straight up to 12 for $targetH o'clock."
@@ -491,7 +550,6 @@ object ClockMath {
             )
         }
 
-        // Right minutes, off on hour
         if (currentM == targetM) {
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -502,11 +560,10 @@ object ClockMath {
             )
         }
 
-        // General gentle nudge
         return DiagnosticFeedback(
             isCorrect = false,
             headline = "Let's check $targetH's yard together!",
-            spokenHint = "Nice try! Put the short arrow in $targetH's yard and point the star hand for ${bilingualSpokenTime(quest.targetTotalMinutes)}.",
+            spokenHint = "Nice try! Put the short arrow in $targetH's yard and point the star hand for ${bilingualSpokenTime(quest.targetTotalMinutes, use24Hour = use24Hour)}.",
             highlightHourZone = targetH,
             highlightMinuteArcTo = if (targetM > 0) targetM else null,
             highlightDestinationHour = if (targetM == 45) nextTargetH else null,
@@ -514,24 +571,36 @@ object ClockMath {
         )
     }
 
-    /**
-     * Montessori evaluator for tactile READ_CLOCK quests (stage-aware, bilingual, and
-     * catches hand-swap, literal-number-matching, quarter-to, and hour-zone overshoot).
-     */
     fun evaluateReadClockQuest(
         guessedHour12: Int,
         guessedMinute: Int,
-        quest: StoryQuest
+        quest: StoryQuest,
+        use24Hour: Boolean = false,
+        guessedHour24: Int? = null
     ): DiagnosticFeedback {
         val targetH = hour12(quest.targetTotalMinutes)
+        val targetH24 = hour24(quest.targetTotalMinutes)
         val targetM = if (quest.stage == SkillStage.STAGE_1_HOURS) 0 else minute(quest.targetTotalMinutes)
         val effectiveGuessedM = if (quest.stage == SkillStage.STAGE_1_HOURS) 0 else guessedMinute
+        val effectiveGuessedH12 = if (use24Hour && guessedHour24 != null) {
+            val h = guessedHour24 % 12
+            if (h == 0) 12 else h
+        } else {
+            guessedHour12
+        }
         val nextTargetH = if (targetH == 12) 1 else targetH + 1
 
-        if (guessedHour12 == targetH && effectiveGuessedM == targetM) {
+        val hourMatches = if (use24Hour && guessedHour24 != null) {
+            guessedHour24 == targetH24 || effectiveGuessedH12 == targetH
+        } else {
+            effectiveGuessedH12 == targetH
+        }
+
+        if (hourMatches && effectiveGuessedM == targetM) {
             val spoken = bilingualSpokenTime(
                 quest.targetTotalMinutes,
-                hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS
+                hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS,
+                use24Hour = use24Hour
             )
             return DiagnosticFeedback(
                 isCorrect = true,
@@ -540,8 +609,7 @@ object ClockMath {
             )
         }
 
-        // Quarter-to trap in READ_CLOCK (e.g., reading 4:45 as 5:45)
-        if (quest.stage != SkillStage.STAGE_1_HOURS && targetM == 45 && effectiveGuessedM == 45 && guessedHour12 == nextTargetH) {
+        if (quest.stage != SkillStage.STAGE_1_HOURS && targetM == 45 && effectiveGuessedM == 45 && effectiveGuessedH12 == nextTargetH) {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "$targetH:45 = Quarter to $nextTargetH!",
@@ -552,8 +620,7 @@ object ClockMath {
             )
         }
 
-        // Hour-zone overshoot (e.g., reading 4:55 as 5:55)
-        if (quest.stage != SkillStage.STAGE_1_HOURS && effectiveGuessedM == targetM && guessedHour12 == nextTargetH && targetM >= 40) {
+        if (quest.stage != SkillStage.STAGE_1_HOURS && effectiveGuessedM == targetM && effectiveGuessedH12 == nextTargetH && targetM >= 40) {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Check $targetH's yard!",
@@ -563,9 +630,8 @@ object ClockMath {
             )
         }
 
-        // Literal numeral matching (e.g., seeing star hand on 3 and guessing :03 instead of :15)
         if (quest.stage != SkillStage.STAGE_1_HOURS &&
-            guessedHour12 == targetH &&
+            effectiveGuessedH12 == targetH &&
             effectiveGuessedM in 1..11 &&
             effectiveGuessedM * 5 == targetM
         ) {
@@ -579,13 +645,12 @@ object ClockMath {
             )
         }
 
-        // Swapped hands in READ_CLOCK (e.g., reading 4:15 as 3:20)
         if (quest.stage != SkillStage.STAGE_1_HOURS) {
-            val guessedHourAsMin = (guessedHour12 % 12) * 5
+            val guessedHourAsMin = (effectiveGuessedH12 % 12) * 5
             val targetHourAsMin = (targetH % 12) * 5
             if (circularMinuteDistance(guessedHourAsMin, targetM) <= 5 &&
                 circularMinuteDistance(effectiveGuessedM, targetHourAsMin) <= 5 &&
-                guessedHour12 != targetH
+                effectiveGuessedH12 != targetH
             ) {
                 return DiagnosticFeedback(
                     isCorrect = false,
@@ -598,8 +663,7 @@ object ClockMath {
             }
         }
 
-        // Right hour, off on minutes — stage-appropriate coaching!
-        if (guessedHour12 == targetH) {
+        if (effectiveGuessedH12 == targetH) {
             val minuteCoach = when (quest.stage) {
                 SkillStage.STAGE_1_HOURS -> "Check the short arrow—it points right at $targetH o'clock!"
                 SkillStage.STAGE_2_HALF_HOURS -> when (targetM) {

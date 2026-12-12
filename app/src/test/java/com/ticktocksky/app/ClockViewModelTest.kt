@@ -109,52 +109,53 @@ class ClockViewModelTest {
     }
 
     @Test
-    fun replayingCompletedQuest_celebratesWarmlyWithoutFarmingStars() = runTest {
-        val repo = FakeProgressRepository()
-        val sound = FakeSoundPort()
-        val vm = ClockViewModel(repo, sound, FakeTimeProvider())
-
-        vm.setMode(AppMode.STORY_QUEST)
-        val firstQuest = vm.uiState.value.currentQuest!!
-        assertEquals("s1_wake", firstQuest.id)
-
-        // Solve first quest (7:00)
-        vm.onClockDragStart()
-        vm.onClockDragDelta(60f, draggingHourHand = true) // 5:00 -> 7:00
-        vm.onClockDragEnd()
-        vm.checkQuestAnswer()
-
-        assertEquals(1, vm.uiState.value.totalStars)
-        assertTrue(vm.uiState.value.isCelebrating)
-
-        // Replay same quest by returning to it via Stage 1 after completing all others or directly
-        val repoWithCompleted = FakeProgressRepository(
-            ProgressSchemaV2().updateActiveProfile {
-                it.copy(totalStars = 1, completedQuestIds = setOf("s1_wake"))
-            }
-        )
-        val vmReplay = ClockViewModel(repoWithCompleted, sound, FakeTimeProvider())
-        // Complete all Stage 1 quests except s1_wake? Easier: pre-populate all Stage 1 completed so s1_wake replays!
+    fun afterCuratedQuestsCompleted_launchesInfiniteProceduralPracticeAndPacesStarsEveryTwoSolves() = runTest {
         val allStage1Ids = QuestRepository.questsForStage(SkillStage.STAGE_1_HOURS).map { it.id }.toSet()
         val repoAllDone = FakeProgressRepository(
             ProgressSchemaV2().updateActiveProfile {
                 it.copy(totalStars = 6, completedQuestIds = allStage1Ids)
             }
         )
-        val vmAllDone = ClockViewModel(repoAllDone, sound, FakeTimeProvider())
-        vmAllDone.setMode(AppMode.STORY_QUEST)
-        val replayQuest = vmAllDone.uiState.value.currentQuest!!
-        vmAllDone.onClockDragStart()
-        // Move directly to target
-        val deltaDeg = (replayQuest.targetTotalMinutes - replayQuest.startTotalMinutes) / 2f
-        vmAllDone.onClockDragDelta(deltaDeg, draggingHourHand = true)
-        vmAllDone.onClockDragEnd()
-        vmAllDone.checkQuestAnswer()
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(repoAllDone, sound, FakeTimeProvider())
 
-        // Must celebrate warmly WITHOUT granting extra stars!
-        assertEquals(6, vmAllDone.uiState.value.totalStars)
-        assertTrue(vmAllDone.uiState.value.feedback?.isCorrect == true)
-        assertTrue(vmAllDone.uiState.value.feedback!!.headline.contains("Replay Pro"))
+        // Turn X-Ray off to also test silent No-Peek Star award across 3 clean solves!
+        vm.toggleMagicPeek()
+        assertFalse(vm.uiState.value.magicPeekEnabled)
+
+        // Solve 1st procedural quest -> warm celebration, +0 stars (1 of 2 procedural solves)
+        vm.setMode(AppMode.STORY_QUEST)
+        val q1 = vm.uiState.value.currentQuest!!
+        assertEquals(com.ticktocksky.app.model.QuestSource.PROCEDURAL, q1.source)
+        solveActiveQuest(vm)
+        assertEquals(6, vm.uiState.value.totalStars)
+        assertTrue(vm.uiState.value.feedback?.isCorrect == true)
+
+        // Solve 2nd procedural quest -> awards +1 star!
+        vm.startNextQuestForStage(SkillStage.STAGE_1_HOURS)
+        solveActiveQuest(vm)
+        assertEquals(7, vm.uiState.value.totalStars)
+
+        // Solve 3rd procedural quest with X-Ray off -> silently awards Stage 1 No-Peek Star!
+        vm.startNextQuestForStage(SkillStage.STAGE_1_HOURS)
+        solveActiveQuest(vm)
+        assertTrue(vm.uiState.value.activeStageHasNoPeekStar)
+    }
+
+    private fun solveActiveQuest(vm: ClockViewModel) {
+        val q = vm.uiState.value.currentQuest!!
+        if (q.type == QuestType.READ_CLOCK) {
+            val targetH = ClockMath.hour12(q.targetTotalMinutes)
+            val currentH = vm.uiState.value.readGuessHour12
+            val diffH = ((targetH - currentH) % 12 + 12) % 12
+            repeat(diffH) { vm.adjustReadGuessHour(1) }
+        } else {
+            val deltaMin = ClockMath.shortestMinuteDelta(q.startTotalMinutes, q.targetTotalMinutes)
+            vm.onClockDragStart()
+            vm.onClockDragDelta(deltaMin / 2f, draggingHourHand = true)
+            vm.onClockDragEnd()
+        }
+        vm.checkQuestAnswer()
     }
 
     @Test

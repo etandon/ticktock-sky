@@ -48,4 +48,16 @@ class PaletteContrastTest {
         )
         assertTrue("Toybox locked text contrast ($ratio) must be >= 4.5", ratio >= 4.5)
     }
+
+    @Test
+    fun classicMonochromeHands_meetWcag45To1ContrastAcrossAllThemes() {
+        for (theme in ClockTheme.entries) {
+            val p = ClockPalettes.forTheme(theme)
+            val monoHandContrast = ClockPalettes.contrastRatio(p.numeralInkArgb, p.dialSurfaceArgb)
+            assertTrue(
+                "${theme.name} Classic Classroom monochrome hands ($monoHandContrast) must be >= 4.5",
+                monoHandContrast >= 4.5
+            )
+        }
+    }
 }

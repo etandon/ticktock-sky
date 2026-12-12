@@ -39,6 +39,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ticktocksky.app.model.ChimePack
 import com.ticktocksky.app.model.ClockTheme
+import com.ticktocksky.app.model.DialStyle
 import com.ticktocksky.app.model.PipHat
 import com.ticktocksky.app.ui.icons.AppIcons
 import com.ticktocksky.app.ui.theme.ClockPalettes
@@ -47,12 +48,15 @@ import com.ticktocksky.app.ui.theme.ClockPalettes
 @Composable
 fun ToyboxSheet(
     totalStars: Int,
+    practicedDaysCount: Int,
     selectedHat: PipHat,
     selectedTheme: ClockTheme,
+    selectedDialStyle: DialStyle,
     selectedChimePack: ChimePack,
     lockedItemNotice: String?,
     onSelectHat: (PipHat) -> Unit,
     onSelectTheme: (ClockTheme) -> Unit,
+    onSelectDialStyle: (DialStyle) -> Unit,
     onSelectChimePack: (ChimePack) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -111,6 +115,11 @@ fun ToyboxSheet(
                 }
             }
 
+            Spacer(Modifier.height(14.dp))
+
+            // E8-lite: Calm Days-Practiced Firefly Jar
+            FireflyDayJarCard(practicedDaysCount = practicedDaysCount)
+
             AnimatedVisibility(visible = lockedItemNotice != null) {
                 lockedItemNotice?.let { notice ->
                     Surface(
@@ -132,7 +141,7 @@ fun ToyboxSheet(
 
             Spacer(Modifier.height(18.dp))
 
-            // Section 1: Pip's Hats (worn above the dial!)
+            // Section 1: Pip's Hats
             Text(
                 text = "Pip's Hats",
                 style = MaterialTheme.typography.titleMedium,
@@ -145,13 +154,11 @@ fun ToyboxSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 PipHat.entries.forEach { hat ->
-                    val unlocked = totalStars >= hat.starsRequired
-                    val selected = selectedHat == hat
                     ToyboxPillCard(
                         title = hat.displayName,
                         badgeEmoji = hatEmoji(hat),
-                        unlocked = unlocked,
-                        selected = selected,
+                        unlocked = totalStars >= hat.starsRequired,
+                        selected = selectedHat == hat,
                         starsRequired = hat.starsRequired,
                         onClick = { onSelectHat(hat) }
                     )
@@ -160,9 +167,9 @@ fun ToyboxSheet(
 
             Spacer(Modifier.height(22.dp))
 
-            // Section 2: High-Contrast Procedural Clock Dials
+            // Section 2: High-Contrast Clock Color Themes
             Text(
-                text = "High-Contrast Clock Dials",
+                text = "High-Contrast Clock Colors",
                 style = MaterialTheme.typography.titleMedium,
                 color = Color(0xFF1C2A44)
             )
@@ -173,8 +180,6 @@ fun ToyboxSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ClockTheme.entries.forEach { theme ->
-                    val unlocked = totalStars >= theme.starsRequired
-                    val selected = selectedTheme == theme
                     val pal = ClockPalettes.forTheme(theme)
                     ThemeSwatchCard(
                         title = theme.displayName,
@@ -182,8 +187,8 @@ fun ToyboxSheet(
                         dialColor = pal.dialSurface,
                         hourColor = pal.hourHand,
                         minuteColor = pal.minuteHand,
-                        unlocked = unlocked,
-                        selected = selected,
+                        unlocked = totalStars >= theme.starsRequired,
+                        selected = selectedTheme == theme,
                         starsRequired = theme.starsRequired,
                         onClick = { onSelectTheme(theme) }
                     )
@@ -192,7 +197,38 @@ fun ToyboxSheet(
 
             Spacer(Modifier.height(22.dp))
 
-            // Section 3: Synthesized Musical Chime Packs
+            // Section 3 (E3): Real-World Wall-Clock Faces (12★, 18★, 25★)
+            Text(
+                text = "Real-World Wall Clocks",
+                style = MaterialTheme.typography.titleMedium,
+                color = Color(0xFF1C2A44)
+            )
+            Text(
+                text = "Practice reading classroom, minimalist & Roman wall clocks!",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color(0xFF4A5A75)
+            )
+            Spacer(Modifier.height(10.dp))
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                DialStyle.entries.forEach { style ->
+                    ToyboxPillCard(
+                        title = style.displayName,
+                        badgeEmoji = dialStyleEmoji(style),
+                        unlocked = totalStars >= style.starsRequired,
+                        selected = selectedDialStyle == style,
+                        starsRequired = style.starsRequired,
+                        onClick = { onSelectDialStyle(style) }
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+
+            // Section 4: Synthesized Musical Chime Packs
             Text(
                 text = "Musical Chime Sounds",
                 style = MaterialTheme.typography.titleMedium,
@@ -205,13 +241,11 @@ fun ToyboxSheet(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 ChimePack.entries.forEach { pack ->
-                    val unlocked = totalStars >= pack.starsRequired
-                    val selected = selectedChimePack == pack
                     ToyboxPillCard(
                         title = pack.displayName,
                         badgeEmoji = null,
-                        unlocked = unlocked,
-                        selected = selected,
+                        unlocked = totalStars >= pack.starsRequired,
+                        selected = selectedChimePack == pack,
                         starsRequired = pack.starsRequired,
                         showMusicIcon = true,
                         onClick = { onSelectChimePack(pack) }
@@ -392,4 +426,11 @@ private fun hatEmoji(hat: PipHat): String = when (hat) {
     PipHat.WIZARD -> "🪄"
     PipHat.ASTRONAUT -> "🚀"
     PipHat.CROWN -> "👑"
+}
+
+private fun dialStyleEmoji(style: DialStyle): String = when (style) {
+    DialStyle.ARABIC -> "🔢"
+    DialStyle.CLASSIC_MONOCHROME -> "🏫"
+    DialStyle.MINIMAL_12_3_6_9 -> "⚪"
+    DialStyle.ROMAN -> "🏛️"
 }

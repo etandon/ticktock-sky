@@ -49,12 +49,20 @@ class TickTockSkyUiTest {
     }
 
     @Test
-    fun toybox_opensCleanlyAndShowsRewards() {
+    fun toybox_opensCleanlyAndShowsFireflyJarAndRealWorldClocks() {
         composeRule
             .onNodeWithContentDescription("Open Pip's Hat and Clocksmith Toybox", substring = true)
             .performClick()
         composeRule.onNodeWithText("Pip's Hat & Clocksmith Box").assertIsDisplayed()
-        composeRule.onNodeWithText("Pip's Hats").assertIsDisplayed()
-        composeRule.onNodeWithText("Time Crown").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Pip's Firefly Jar", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("Real-World Wall Clocks").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Roman Wall Clock").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun liveNowButton_togglesLiveSyncCleanly() {
+        composeRule.onNodeWithText("Now").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("Live").assertIsDisplayed()
+        composeRule.onNodeWithText("Live •", substring = true).assertIsDisplayed()
     }
 }

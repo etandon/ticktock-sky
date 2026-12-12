@@ -171,7 +171,8 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
             } else {
                 ExploreStatusChip(
                     state = state,
-                    onSpeakTime = viewModel::speakCurrentTimeOrPrompt
+                    onSpeakTime = viewModel::speakCurrentTimeOrPrompt,
+                    onToggleLiveNow = viewModel::toggleLiveNowMode
                 )
             }
 
@@ -190,6 +191,8 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                     totalMinutes = state.totalMinutes,
                     stage = state.activeStage,
                     palette = palette,
+                    dialStyle = state.selectedDialStyle,
+                    use24HourFormat = state.use24HourFormat,
                     isDragging = state.isDragging,
                     isInteractive = isClockDraggable,
                     magicPeekEnabled = state.magicPeekEnabled,
@@ -255,12 +258,15 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
         if (state.showToyboxSheet) {
             ToyboxSheet(
                 totalStars = state.totalStars,
+                practicedDaysCount = state.practicedDaysCount,
                 selectedHat = state.selectedHat,
                 selectedTheme = state.selectedTheme,
+                selectedDialStyle = state.selectedDialStyle,
                 selectedChimePack = state.selectedChimePack,
                 lockedItemNotice = state.lockedItemNotice,
                 onSelectHat = viewModel::selectHat,
                 onSelectTheme = viewModel::selectTheme,
+                onSelectDialStyle = viewModel::selectDialStyle,
                 onSelectChimePack = viewModel::selectChimePack,
                 onDismiss = { viewModel.openToybox(false) }
             )
@@ -273,8 +279,13 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 onSetStageLocked = viewModel::setStageLockedByParent,
                 onToggleMagicPeek = viewModel::toggleMagicPeek,
                 onToggleDigitalBridge = viewModel::toggleDigitalBridge,
+                onSetUse24HourFormat = viewModel::setUse24HourFormat,
                 onSetVoiceEnabled = viewModel::setVoiceEnabled,
                 onSetSoundEffectsEnabled = viewModel::setSoundEffectsEnabled,
+                onSwitchProfile = viewModel::switchProfile,
+                onAddProfile = viewModel::addProfile,
+                onDeleteProfile = viewModel::deleteProfile,
+                onPracticeTrap = viewModel::startTrapPractice,
                 onResetProgress = viewModel::resetProgress,
                 onDismiss = { viewModel.openParentCorner(false) }
             )
@@ -524,54 +535,101 @@ private fun ParentHoldGateButton(
 @Composable
 private fun ExploreStatusChip(
     state: ClockUiState,
-    onSpeakTime: () -> Unit
+    onSpeakTime: () -> Unit,
+    onToggleLiveNow: () -> Unit
 ) {
     val period = ClockMath.timeOfDayPeriod(state.totalMinutes)
-    val bilingualLabel = ClockMath.bilingualChipLabel(
-        state.totalMinutes,
-        hourOnlyMode = !state.activeStage.showMinuteHand
-    )
+    val hourZone = ClockMath.continuousHourZone(state.totalMinutes)
+    val primaryLabel = if (state.isLiveNowMode && !state.activeStage.showMinuteHand) {
+        ClockMath.stage1LivePhrasing(state.totalMinutes)
+    } else {
+        ClockMath.bilingualChipLabel(
+            state.totalMinutes,
+            hourOnlyMode = !state.activeStage.showMinuteHand,
+            use24Hour = state.use24HourFormat
+        )
+    }
+    val statusTag = if (state.isLiveNowMode) {
+        if (!state.activeStage.showMinuteHand) "Live • $hourZone's yard" else "Live • ${period.label}"
+    } else {
+        val noPeek = if (state.activeStageHasNoPeekStar) " 🌟" else ""
+        "${period.label} • ${state.activeStage.shortTitle}$noPeek"
+    }
 
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xF2FFFDF6),
-        shadowElevation = 3.dp,
-        modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
-            .clickable(onClick = onSpeakTime)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = Color(0xF2FFFDF6),
+            shadowElevation = 3.dp,
+            modifier = Modifier
+                .weight(1f)
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(onClick = onSpeakTime)
         ) {
-            Icon(
-                imageVector = AppIcons.VolumeUp,
-                contentDescription = "Hear time",
-                tint = Color(0xFF0A6C7A),
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(Modifier.width(8.dp))
-            Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(
-                    text = bilingualLabel,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = Color(0xFF1C2A44),
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = Color(0xFFE9F4F6)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
+                Icon(
+                    imageVector = AppIcons.VolumeUp,
+                    contentDescription = "Hear time",
+                    tint = Color(0xFF0A6C7A),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = primaryLabel,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFF1C2A44),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = statusTag,
+                        style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (state.isLiveNowMode) Color(0xFFC43E1C) else Color(0xFF0A6C7A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        // E3: 1-tap "Right Now!" live real-time sync pill
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = if (state.isLiveNowMode) Color(0xFFC43E1C) else Color(0xF2FFFDF6),
+            shadowElevation = 3.dp,
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .clickable(onClick = onToggleLiveNow)
+                .semantics {
+                    contentDescription = if (state.isLiveNowMode) "Live clock on. Tap to stop live sync." else "Sync clock to real time right now"
+                }
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = AppIcons.Schedule,
+                    contentDescription = null,
+                    tint = if (state.isLiveNowMode) Color.White else Color(0xFFC43E1C),
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(4.dp))
                 Text(
-                    text = "${period.label} • ${state.activeStage.shortTitle}",
-                    style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF0A6C7A),
+                    text = if (state.isLiveNowMode) "Live" else "Now",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = if (state.isLiveNowMode) Color.White else Color(0xFF1C2A44),
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    softWrap = false
                 )
             }
         }
@@ -664,7 +722,7 @@ private fun BottomActionDock(
         // Tactile Read-the-Clock Stepper Picker (when in READ_CLOCK quest and not yet solved)
         if (state.isReadQuestUnsolved) {
             ReadClockStepperRow(
-                hour12 = state.readGuessHour12,
+                hourDisplay = if (state.use24HourFormat) state.readGuessHour24.toString().padStart(2, '0') else state.readGuessHour12.toString(),
                 minute = state.readGuessMinute,
                 stage = state.activeStage,
                 onAdjustHour = onAdjustReadHour,
@@ -732,7 +790,12 @@ private fun BottomActionDock(
                                 .padding(horizontal = 6.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = ClockMath.formatDigital(state.totalMinutes, state.activeStage),
+                                text = ClockMath.formatDigital(
+                                    totalMinutes = state.totalMinutes,
+                                    stage = state.activeStage,
+                                    use24Hour = state.use24HourFormat,
+                                    preserveExactMinutes = state.isLiveNowMode
+                                ),
                                 style = MaterialTheme.typography.headlineMedium.copy(
                                     fontSize = if (compactFont) 17.sp else 22.sp
                                 ),
@@ -740,16 +803,18 @@ private fun BottomActionDock(
                                 maxLines = 1,
                                 softWrap = false
                             )
-                            Spacer(Modifier.width(4.dp))
-                            Text(
-                                text = ClockMath.formatAmPm(state.totalMinutes),
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = if (compactFont) 11.sp else 13.sp
-                                ),
-                                color = Color(0xFFC43E1C),
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            if (!state.use24HourFormat) {
+                                Spacer(Modifier.width(4.dp))
+                                Text(
+                                    text = ClockMath.formatAmPm(state.totalMinutes),
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontSize = if (compactFont) 11.sp else 13.sp
+                                    ),
+                                    color = Color(0xFFC43E1C),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 } else {
@@ -823,7 +888,7 @@ private fun BottomActionDock(
  */
 @Composable
 private fun ReadClockStepperRow(
-    hour12: Int,
+    hourDisplay: String,
     minute: Int,
     stage: SkillStage,
     onAdjustHour: (Int) -> Unit,
@@ -845,7 +910,6 @@ private fun ReadClockStepperRow(
                 verticalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                // Row 1: Hour stepper + combined live digital preview
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.Center,
@@ -864,7 +928,7 @@ private fun ReadClockStepperRow(
                         onStep = { onAdjustHour(-1) }
                     )
                     Text(
-                        text = "$hour12:${minute.toString().padStart(2, '0')}",
+                        text = "$hourDisplay:${minute.toString().padStart(2, '0')}",
                         style = MaterialTheme.typography.headlineMedium,
                         color = Color(0xFF1C2A44),
                         textAlign = TextAlign.Center,
@@ -880,22 +944,13 @@ private fun ReadClockStepperRow(
                     )
                 }
 
-                // Row 2: Stage 5 ±5 / ±1 minute jump controls (reaches :48 in just 3 taps!)
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    MinuteDeltaPillButton(
-                        label = "-5",
-                        contentDesc = "Subtract 5 minutes",
-                        onStep = { onAdjustMinuteDelta(-5) }
-                    )
-                    MinuteDeltaPillButton(
-                        label = "-1",
-                        contentDesc = "Subtract 1 minute",
-                        onStep = { onAdjustMinuteDelta(-1) }
-                    )
+                    MinuteDeltaPillButton("-5", "Subtract 5 minutes") { onAdjustMinuteDelta(-5) }
+                    MinuteDeltaPillButton("-1", "Subtract 1 minute") { onAdjustMinuteDelta(-1) }
                     Text(
                         text = ":${minute.toString().padStart(2, '0')}",
                         style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
@@ -903,16 +958,8 @@ private fun ReadClockStepperRow(
                         textAlign = TextAlign.Center,
                         modifier = Modifier.widthIn(min = 44.dp)
                     )
-                    MinuteDeltaPillButton(
-                        label = "+1",
-                        contentDesc = "Add 1 minute",
-                        onStep = { onAdjustMinuteDelta(1) }
-                    )
-                    MinuteDeltaPillButton(
-                        label = "+5",
-                        contentDesc = "Add 5 minutes",
-                        onStep = { onAdjustMinuteDelta(5) }
-                    )
+                    MinuteDeltaPillButton("+1", "Add 1 minute") { onAdjustMinuteDelta(1) }
+                    MinuteDeltaPillButton("+5", "Add 5 minutes") { onAdjustMinuteDelta(5) }
                 }
             }
         } else {
@@ -930,7 +977,7 @@ private fun ReadClockStepperRow(
                     onStep = { onAdjustHour(-1) }
                 )
                 Text(
-                    text = hour12.toString(),
+                    text = hourDisplay,
                     style = MaterialTheme.typography.headlineMedium,
                     color = Color(0xFFC43E1C),
                     textAlign = TextAlign.Center,

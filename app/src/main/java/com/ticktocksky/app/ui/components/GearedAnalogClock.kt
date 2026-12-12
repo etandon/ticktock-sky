@@ -43,6 +43,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import com.ticktocksky.app.model.ClockMath
+import com.ticktocksky.app.model.DialStyle
 import com.ticktocksky.app.model.SkillStage
 import com.ticktocksky.app.ui.theme.ClockPalette
 import kotlinx.coroutines.delay
@@ -74,6 +75,8 @@ fun GearedAnalogClock(
     totalMinutes: Float,
     stage: SkillStage,
     palette: ClockPalette,
+    dialStyle: DialStyle = DialStyle.ARABIC,
+    use24HourFormat: Boolean = false,
     isDragging: Boolean,
     isInteractive: Boolean,
     magicPeekEnabled: Boolean,
@@ -458,23 +461,39 @@ fun GearedAnalogClock(
             )
         }
 
-        // 6. Crisp High-Contrast Numerals 1..12
+        // 6. Crisp High-Contrast Numerals 1..12 (supports Arabic, Classic, Minimal 12·3·6·9, Roman!)
         drawClockNumerals(
             center = center,
             numeralRadius = numeralRadius,
             dialRadius = dialRadius,
+            dialStyle = dialStyle,
             pulsingNumber = pulsingNumber,
             activeHourZone = if (magicPeekAlpha > 0.2f) (highlightHourZone ?: activeHourZone) else null,
             palette = palette,
             paint = numeralPaint
         )
 
-        // 7. Dual-Coded Colorblind-Safe Hands
+        // 6b. E7: Inner 13..24 hour bridge ring when 24-hour mode + X-Ray are active
+        if (use24HourFormat && stage.showMinuteHand && magicPeekAlpha > 0.08f) {
+            drawInner24HourRing(
+                center = center,
+                ringRadius = dialRadius * 0.48f,
+                dialRadius = dialRadius,
+                alpha = magicPeekAlpha,
+                palette = palette,
+                paint = badgePaint
+            )
+        }
+
+        // 7. Dual-Coded Hands (monochrome ink on Classic Classroom wall dial, color-coded otherwise!)
+        val effectiveHourColor = if (dialStyle.monochromeHands) palette.numeralInk else palette.hourHand
+        val effectiveMinuteColor = if (dialStyle.monochromeHands) palette.numeralInk else palette.minuteHand
+
         if (!stage.showMinuteHand) {
             val tetherStart = polarOffset(cx, cy, dialRadius * 0.46f, hourAngleDeg)
             val tetherEnd = polarOffset(cx, cy, puckOrbitRadius, hourAngleDeg)
             drawLine(
-                color = palette.hourHand.copy(alpha = 0.45f),
+                color = effectiveHourColor.copy(alpha = 0.45f),
                 start = tetherStart,
                 end = tetherEnd,
                 strokeWidth = 3.5f * density,
@@ -483,14 +502,13 @@ fun GearedAnalogClock(
             )
         }
 
-        // Subtle tactile glow on Hour Hand when directly dragging inner hour hand in Stages 2–5
         val isDraggingHourInMultiHand = stage.showMinuteHand && isDragging && activeDragHand == ActiveDragHand.HOUR
         drawHourArrowHand(
             center = center,
             angleDeg = hourAngleDeg,
             length = dialRadius * 0.46f,
             dialRadius = dialRadius,
-            color = palette.hourHand,
+            color = effectiveHourColor,
             dialSurface = palette.dialSurface,
             highlightGlow = isDraggingHourInMultiHand,
             arrowPath = reusableArrowPath
@@ -502,7 +520,7 @@ fun GearedAnalogClock(
                 angleDeg = minuteAngleDeg,
                 length = dialRadius * 0.62f,
                 dialRadius = dialRadius,
-                color = palette.minuteHand,
+                color = effectiveMinuteColor,
                 dialSurface = palette.dialSurface,
                 starPath = reusableStarPath
             )
@@ -521,7 +539,7 @@ fun GearedAnalogClock(
                 drawOuterGrabPuck(
                     center = puckCenter,
                     baseRadius = puckBaseRadius,
-                    color = palette.hourHand,
+                    color = effectiveHourColor,
                     isStar = false,
                     isActiveDrag = isDragging,
                     starPath = reusableStarPath
@@ -532,7 +550,7 @@ fun GearedAnalogClock(
                 drawOuterGrabPuck(
                     center = puckCenter,
                     baseRadius = puckBaseRadius,
-                    color = palette.minuteHand,
+                    color = effectiveMinuteColor,
                     isStar = true,
                     isActiveDrag = minuteDragActive,
                     starPath = reusableStarPath
@@ -739,12 +757,14 @@ private fun DrawScope.drawClockNumerals(
     center: Offset,
     numeralRadius: Float,
     dialRadius: Float,
+    dialStyle: DialStyle,
     pulsingNumber: Int?,
     activeHourZone: Int?,
     palette: ClockPalette,
     paint: Paint
 ) {
-    val baseSize = (dialRadius * 0.19f).coerceIn(13f * density, 26f * density)
+    val scaleFactor = if (dialStyle == DialStyle.ROMAN) 0.155f else 0.19f
+    val baseSize = (dialRadius * scaleFactor).coerceIn(11f * density, 26f * density)
 
     for (hour in 1..12) {
         val deg = (hour % 12) * 30f
@@ -766,16 +786,46 @@ private fun DrawScope.drawClockNumerals(
             )
         }
 
-        paint.color = palette.numeralInk.toArgb()
-        paint.textSize = if (isPulsing) baseSize * 1.22f else baseSize
-        val yOffset = -(paint.descent() + paint.ascent()) / 2f
+        val label = dialStyle.numeralLabel(hour)
+        if (label != null) {
+            paint.color = palette.numeralInk.toArgb()
+            paint.textSize = if (isPulsing) baseSize * 1.22f else baseSize
+            val yOffset = -(paint.descent() + paint.ascent()) / 2f
 
-        drawContext.canvas.nativeCanvas.drawText(
-            hour.toString(),
-            pos.x,
-            pos.y + yOffset,
-            paint
-        )
+            drawContext.canvas.nativeCanvas.drawText(
+                label,
+                pos.x,
+                pos.y + yOffset,
+                paint
+            )
+        } else {
+            // Minimalist 12·3·6·9 non-cardinal crisp marker dot (still tappable for marimba!)
+            drawCircle(
+                color = palette.numeralInk,
+                radius = (if (isPulsing) 5.5f else 4.0f) * density,
+                center = pos
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawInner24HourRing(
+    center: Offset,
+    ringRadius: Float,
+    dialRadius: Float,
+    alpha: Float,
+    palette: ClockPalette,
+    paint: Paint
+) {
+    paint.color = palette.numeralInk.copy(alpha = 0.72f * alpha).toArgb()
+    paint.textSize = (dialRadius * 0.095f).coerceIn(8.5f * density, 11.5f * density)
+    val yOffset = -(paint.descent() + paint.ascent()) / 2f
+
+    for (h in 1..12) {
+        val h24Label = if (h == 12) "00" else (h + 12).toString()
+        val deg = (h % 12) * 30f
+        val pos = polarOffset(center.x, center.y, ringRadius, deg)
+        drawContext.canvas.nativeCanvas.drawText(h24Label, pos.x, pos.y + yOffset, paint)
     }
 }
 
