@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Warm wood clock rim -->
+    <path
+        android:fillColor="#9C5B2C"
+        android:pathData="M54,54m-31,0a31,31 0,1 1,62 0a31,31 0,1 1,-62 0" />
+    <!-- Cream high-contrast clock face -->
+    <path
+        android:fillColor="#FFFDF5"
+        android:pathData="M54,54m-26,0a26,26 0,1 1,52 0a26,26 0,1 1,-52 0" />
+    <!-- 12, 3, 6, 9 dots -->
+    <path
+        android:fillColor="#24314A"
+        android:pathData="M54,33m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <path
+        android:fillColor="#24314A"
+        android:pathData="M75,54m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <path
+        android:fillColor="#24314A"
+        android:pathData="M54,75m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <path
+        android:fillColor="#24314A"
+        android:pathData="M33,54m-2.5,0a2.5,2.5 0,1 1,5 0a2.5,2.5 0,1 1,-5 0" />
+    <!-- Short coral Hour Hand pointing to 10 -->
+    <path
+        android:strokeColor="#E05A2B"
+        android:strokeLineCap="round"
+        android:strokeWidth="5"
+        android:pathData="M54,54 L42,46" />
+    <!-- Long teal Minute Hand pointing to 2 -->
+    <path
+        android:strokeColor="#0D7C8C"
+        android:strokeLineCap="round"
+        android:strokeWidth="3.8"
+        android:pathData="M54,54 L68,42" />
+    <!-- Center golden hub -->
+    <path
+        android:fillColor="#F4A236"
+        android:pathData="M54,54m-4.5,0a4.5,4.5 0,1 1,9 0a4.5,4.5 0,1 1,-9 0" />
+</vector>
