@@ -309,6 +309,18 @@ object QuestRepository {
             emoji = "✨"
         ),
         StoryQuest(
+            id = "s5_comet",
+            stage = SkillStage.STAGE_5_EXACT_MINUTES,
+            type = QuestType.SET_CLOCK,
+            targetTotalMinutes = 21f * 60f + 23f,
+            startTotalMinutes = 21f * 60f + 10f,
+            title = "Comet Tail",
+            prompt = "Set exact time 9:23!",
+            spokenPrompt = "A bright comet zooms by at 9:23! Count to 20, then 3 tiny minute ticks!",
+            celebrationText = "Comet spotted!",
+            emoji = "☄️"
+        ),
+        StoryQuest(
             id = "s5_wish",
             stage = SkillStage.STAGE_5_EXACT_MINUTES,
             type = QuestType.SET_CLOCK,

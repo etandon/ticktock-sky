@@ -8,10 +8,13 @@ import androidx.activity.viewModels
 import com.ticktocksky.app.ui.screens.TickTockSkyScreen
 import com.ticktocksky.app.ui.theme.TickTockSkyTheme
 import com.ticktocksky.app.viewmodel.ClockViewModel
+import com.ticktocksky.app.viewmodel.ClockViewModelFactory
 
 class MainActivity : ComponentActivity() {
 
-    private val viewModel: ClockViewModel by viewModels()
+    private val viewModel: ClockViewModel by viewModels {
+        ClockViewModelFactory(applicationContext)
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -21,5 +24,10 @@ class MainActivity : ComponentActivity() {
                 TickTockSkyScreen(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppBackgrounded()
     }
 }

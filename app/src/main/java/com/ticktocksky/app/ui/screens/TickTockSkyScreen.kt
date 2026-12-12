@@ -4,9 +4,6 @@ import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.platform.LocalView
-import androidx.core.view.WindowCompat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,33 +13,23 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Checkroom
-import androidx.compose.material.icons.rounded.Explore
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Remove
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -56,6 +43,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,13 +51,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ticktocksky.app.model.AppMode
 import com.ticktocksky.app.model.ClockMath
@@ -80,9 +77,11 @@ import com.ticktocksky.app.ui.components.LivingSkyBackdrop
 import com.ticktocksky.app.ui.components.ParentCornerSheet
 import com.ticktocksky.app.ui.components.PipOwlRoost
 import com.ticktocksky.app.ui.components.ToyboxSheet
+import com.ticktocksky.app.ui.icons.AppIcons
 import com.ticktocksky.app.ui.theme.ClockPalettes
 import com.ticktocksky.app.viewmodel.ClockUiState
 import com.ticktocksky.app.viewmodel.ClockViewModel
+import com.ticktocksky.app.viewmodel.UnlockToastTarget
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -98,12 +97,12 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
     val palette = remember(state.selectedTheme) { ClockPalettes.forTheme(state.selectedTheme) }
     var parentHintBanner by remember { mutableStateOf(false) }
 
-    // Adapt status bar icon tint to light icons during starry night & twilight
+    // Adapt status bar icon tint only when sky brightness polarity changes (not on every drag frame!)
     val view = LocalView.current
     val hourFloat = ClockMath.normalizeMinutes(state.totalMinutes) / 60f
     val isDarkSky = hourFloat < 6.8f || hourFloat > 17.8f
-    SideEffect {
-        val window = (view.context as? Activity)?.window ?: return@SideEffect
+    LaunchedEffect(isDarkSky) {
+        val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
         WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDarkSky
     }
 
@@ -125,9 +124,9 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 8.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
         ) {
-            // Top Controls Bar (Mode Pill, Toybox, Mute, 3s Parent Lock)
+            // Top Controls Bar (360dp & 1.5x font-scale safe, >= 48dp touch targets!)
             TopNavigationBar(
                 state = state,
                 onSelectMode = viewModel::setMode,
@@ -152,7 +151,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(2.dp))
 
             // Pip the Owl perched cleanly ABOVE the clock dial (never overlapping!)
             PipOwlRoost(
@@ -182,7 +181,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(vertical = 4.dp)
+                    .padding(vertical = 2.dp)
             ) {
                 val isClockDraggable = state.mode == AppMode.EXPLORE ||
                     state.currentQuest?.type == QuestType.SET_CLOCK
@@ -196,6 +195,8 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                     magicPeekEnabled = state.magicPeekEnabled,
                     highlightHourZone = state.activeHighlightHourZone,
                     highlightMinuteArcTo = state.activeHighlightMinuteArcTo,
+                    highlightDestinationHour = state.activeHighlightDestinationHour,
+                    maskReadAnswer = state.isReadQuestUnsolved,
                     lastTappedNumber = state.lastTappedNumber,
                     numberTapCounter = state.numberTapCounter,
                     onDragStart = viewModel::onClockDragStart,
@@ -205,22 +206,33 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 )
             }
 
-            // Newly Unlocked Reward Toast (non-intrusive!)
-            AnimatedVisibility(visible = state.newlyUnlockedMessage != null) {
-                state.newlyUnlockedMessage?.let { msg ->
+            // Newly Unlocked Reward / Stage Toast (supports queued multi-unlocks!)
+            val activeToast = state.activeUnlockToast
+            AnimatedVisibility(visible = activeToast != null) {
+                activeToast?.let { toast ->
+                    val actionHint = when (toast.target) {
+                        UnlockToastTarget.TOYBOX -> "Tap to try!"
+                        UnlockToastTarget.STAGE -> "Tap to play!"
+                    }
+                    val queueSuffix = if (state.unlockQueue.size > 1) {
+                        " (+${state.unlockQueue.size - 1} more)"
+                    } else ""
+
                     Surface(
                         shape = RoundedCornerShape(18.dp),
                         color = Color(0xFFFFE599),
                         shadowElevation = 3.dp,
                         modifier = Modifier
                             .padding(bottom = 6.dp)
-                            .clickable { viewModel.openToybox(true) }
+                            .clickable(onClick = viewModel::onUnlockToastTapped)
                     ) {
                         Text(
-                            text = "🎉 $msg Tap to try!",
+                            text = "🎉 ${toast.message} $actionHint$queueSuffix",
                             style = MaterialTheme.typography.labelLarge,
                             color = Color(0xFF4A2E00),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -234,7 +246,8 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 onCheckQuest = viewModel::checkQuestAnswer,
                 onNextQuest = { viewModel.startNextQuestForStage(state.activeStage) },
                 onAdjustReadHour = viewModel::adjustReadGuessHour,
-                onAdjustReadMinute = viewModel::adjustReadGuessMinute
+                onAdjustReadMinuteStep = viewModel::adjustReadGuessMinute,
+                onAdjustReadMinuteDelta = viewModel::adjustReadGuessMinuteByDelta
             )
         }
 
@@ -245,6 +258,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
                 selectedHat = state.selectedHat,
                 selectedTheme = state.selectedTheme,
                 selectedChimePack = state.selectedChimePack,
+                lockedItemNotice = state.lockedItemNotice,
                 onSelectHat = viewModel::selectHat,
                 onSelectTheme = viewModel::selectTheme,
                 onSelectChimePack = viewModel::selectChimePack,
@@ -277,102 +291,118 @@ private fun TopNavigationBar(
     onParentGateUnlocked: () -> Unit,
     onParentShortTap: () -> Unit
 ) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        // Explore / Quests Segmented Switch (48dp height for small fingers!)
-        Surface(
-            shape = RoundedCornerShape(26.dp),
-            color = Color(0xF2FFFDF6),
-            shadowElevation = 3.dp
-        ) {
-            Row(modifier = Modifier.padding(4.dp)) {
-                ModeTabPill(
-                    label = "Play",
-                    icon = Icons.Rounded.Explore,
-                    selected = state.mode == AppMode.EXPLORE,
-                    onClick = { onSelectMode(AppMode.EXPLORE) }
-                )
-                Spacer(Modifier.width(4.dp))
-                ModeTabPill(
-                    label = "Quests",
-                    icon = Icons.Rounded.AutoAwesome,
-                    selected = state.mode == AppMode.STORY_QUEST,
-                    onClick = { onSelectMode(AppMode.STORY_QUEST) }
-                )
-            }
-        }
+    val fontScale = LocalDensity.current.fontScale
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+        val compactMode = maxWidth < 360.dp || fontScale >= 1.25f
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier.fillMaxWidth()
         ) {
-            // Stars & Toybox Button
+            // Explore / Quests Segmented Switch (strictly >= 48dp touch height, zero 360dp overflow!)
             Surface(
-                shape = RoundedCornerShape(24.dp),
-                color = Color(0xF5FFF3CE),
-                shadowElevation = 3.dp,
-                modifier = Modifier
-                    .height(48.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .clickable(onClick = onOpenToybox)
-                    .semantics { contentDescription = "Open Pip's Hat and Clocksmith Toybox" }
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 11.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Star,
-                        contentDescription = null,
-                        tint = Color(0xFFD98A00),
-                        modifier = Modifier.size(19.dp)
-                    )
-                    Spacer(Modifier.width(3.dp))
-                    Text(
-                        text = "${state.totalStars}",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = Color(0xFF4A2E00)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Checkroom,
-                        contentDescription = null,
-                        tint = Color(0xFF8C532A),
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            // Corner Audio Mute Toggle (48dp)
-            val audioOn = state.voiceEnabled || state.soundEffectsEnabled
-            Surface(
-                shape = CircleShape,
+                shape = RoundedCornerShape(26.dp),
                 color = Color(0xF2FFFDF6),
                 shadowElevation = 3.dp,
-                modifier = Modifier
-                    .size(48.dp)
-                    .clip(CircleShape)
-                    .clickable(onClick = onToggleMute)
-                    .semantics { contentDescription = if (audioOn) "Mute sound" else "Unmute sound" }
+                modifier = Modifier.weight(1f, fill = false)
             ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = if (audioOn) Icons.AutoMirrored.Rounded.VolumeUp else Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = null,
-                        tint = if (audioOn) Color(0xFF0A6C7A) else Color(0xFF8E95A1),
-                        modifier = Modifier.size(22.dp)
+                Row(modifier = Modifier.padding(2.dp)) {
+                    ModeTabPill(
+                        label = "Play",
+                        icon = AppIcons.Explore,
+                        selected = state.mode == AppMode.EXPLORE,
+                        compact = compactMode,
+                        onClick = { onSelectMode(AppMode.EXPLORE) }
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    ModeTabPill(
+                        label = "Quests",
+                        icon = AppIcons.Sparkle,
+                        selected = state.mode == AppMode.STORY_QUEST,
+                        compact = compactMode,
+                        onClick = { onSelectMode(AppMode.STORY_QUEST) }
                     )
                 }
             }
 
-            // 3-Second-Hold Parent Corner Gate Button (48dp)
-            ParentHoldGateButton(
-                onUnlocked = onParentGateUnlocked,
-                onShortTap = onParentShortTap
-            )
+            Spacer(Modifier.width(6.dp))
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                // Stars & Toybox Button (48dp touch height)
+                Surface(
+                    shape = RoundedCornerShape(24.dp),
+                    color = Color(0xF5FFF3CE),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .clickable(onClick = onOpenToybox)
+                        .semantics { contentDescription = "Open Pip's Hat and Clocksmith Toybox. ${state.totalStars} stars." }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = if (compactMode) 8.dp else 10.dp)
+                    ) {
+                        Icon(
+                            imageVector = AppIcons.Star,
+                            contentDescription = null,
+                            tint = Color(0xFFC47A00),
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "${state.totalStars}",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontSize = if (compactMode) 14.sp else 16.sp
+                            ),
+                            color = Color(0xFF4A2E00),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        if (!compactMode) {
+                            Spacer(Modifier.width(3.dp))
+                            Icon(
+                                imageVector = AppIcons.Toybox,
+                                contentDescription = null,
+                                tint = Color(0xFF8C532A),
+                                modifier = Modifier.size(17.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Corner Audio Mute Toggle (48dp)
+                val audioOn = state.voiceEnabled || state.soundEffectsEnabled
+                Surface(
+                    shape = CircleShape,
+                    color = Color(0xF2FFFDF6),
+                    shadowElevation = 3.dp,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onToggleMute)
+                        .semantics { contentDescription = if (audioOn) "Mute sound" else "Unmute sound" }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = if (audioOn) AppIcons.VolumeUp else AppIcons.VolumeOff,
+                            contentDescription = null,
+                            tint = if (audioOn) Color(0xFF0A6C7A) else Color(0xFF5A6270),
+                            modifier = Modifier.size(21.dp)
+                        )
+                    }
+                }
+
+                // 3-Second-Hold Parent Corner Gate Button (48dp + TalkBack accessible!)
+                ParentHoldGateButton(
+                    onUnlocked = onParentGateUnlocked,
+                    onShortTap = onParentShortTap
+                )
+            }
         }
     }
 }
@@ -380,36 +410,46 @@ private fun TopNavigationBar(
 @Composable
 private fun ModeTabPill(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     selected: Boolean,
+    compact: Boolean,
     onClick: () -> Unit
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .height(40.dp)
-            .clip(RoundedCornerShape(22.dp))
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(if (selected) Color(0xFF0A6C7A) else Color.Transparent)
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp)
+            .semantics {
+                this.role = Role.Tab
+                this.selected = selected
+            }
+            .padding(horizontal = if (compact) 8.dp else 11.dp, vertical = 6.dp)
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
             tint = if (selected) Color.White else Color(0xFF3E4B63),
-            modifier = Modifier.size(17.dp)
+            modifier = Modifier.size(16.dp)
         )
-        Spacer(Modifier.width(5.dp))
+        Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) Color.White else Color(0xFF2B3A54)
+            style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = if (compact) 12.sp else 14.sp
+            ),
+            color = if (selected) Color.White else Color(0xFF2B3A54),
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 /**
- * 3-second press-and-hold Parent Gate with live circular progress fill.
+ * 3-second press-and-hold Parent Gate with live circular progress fill + TalkBack click action.
  */
 @Composable
 private fun ParentHoldGateButton(
@@ -417,6 +457,8 @@ private fun ParentHoldGateButton(
     onShortTap: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val currentOnUnlocked by rememberUpdatedState(onUnlocked)
+    val currentOnShortTap by rememberUpdatedState(onShortTap)
     var holdProgress by remember { mutableFloatStateOf(0f) }
 
     Box(
@@ -425,7 +467,13 @@ private fun ParentHoldGateButton(
             .size(48.dp)
             .clip(CircleShape)
             .background(Color(0xF2FFFDF6))
-            .semantics { contentDescription = "Parent Corner. Press and hold for 3 seconds." }
+            .semantics {
+                contentDescription = "Parent Corner. Press and hold for 3 seconds, or activate with TalkBack."
+                onClick(label = "Open Parent Corner") {
+                    currentOnUnlocked()
+                    true
+                }
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
@@ -438,7 +486,7 @@ private fun ParentHoldGateButton(
                             holdProgress = (elapsed.toFloat() / totalMs.toFloat()).coerceIn(0f, 1f)
                             if (elapsed >= totalMs) {
                                 unlocked = true
-                                onUnlocked()
+                                currentOnUnlocked()
                                 break
                             }
                             delay(25L)
@@ -447,7 +495,7 @@ private fun ParentHoldGateButton(
                     waitForUpOrCancellation()
                     holdJob.cancel()
                     if (!unlocked && holdProgress < 0.25f) {
-                        onShortTap()
+                        currentOnShortTap()
                     }
                     holdProgress = 0f
                 }
@@ -465,9 +513,9 @@ private fun ParentHoldGateButton(
             }
         }
         Icon(
-            imageVector = Icons.Rounded.Lock,
+            imageVector = AppIcons.Lock,
             contentDescription = null,
-            tint = Color(0xFF4A5A75),
+            tint = Color(0xFF3D4B63),
             modifier = Modifier.size(20.dp)
         )
     }
@@ -479,7 +527,7 @@ private fun ExploreStatusChip(
     onSpeakTime: () -> Unit
 ) {
     val period = ClockMath.timeOfDayPeriod(state.totalMinutes)
-    val spoken = ClockMath.spokenTime(
+    val bilingualLabel = ClockMath.bilingualChipLabel(
         state.totalMinutes,
         hourOnlyMode = !state.activeStage.showMinuteHand
     )
@@ -494,20 +542,24 @@ private fun ExploreStatusChip(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 9.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                imageVector = AppIcons.VolumeUp,
                 contentDescription = "Hear time",
                 tint = Color(0xFF0A6C7A),
                 modifier = Modifier.size(20.dp)
             )
             Spacer(Modifier.width(8.dp))
-            Text(
-                text = spoken.replaceFirstChar { it.uppercase() },
-                style = MaterialTheme.typography.titleLarge,
-                color = Color(0xFF1C2A44)
-            )
+            Column(modifier = Modifier.weight(1f, fill = false)) {
+                Text(
+                    text = bilingualLabel,
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                    color = Color(0xFF1C2A44),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.width(8.dp))
             Surface(
                 shape = RoundedCornerShape(12.dp),
@@ -517,6 +569,8 @@ private fun ExploreStatusChip(
                     text = "${period.label} • ${state.activeStage.shortTitle}",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     color = Color(0xFF0A6C7A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )
             }
@@ -554,9 +608,8 @@ private fun StoryQuestBanner(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
         ) {
-            // Big Speaker Replay Button for pre-readers!
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -565,23 +618,27 @@ private fun StoryQuestBanner(
                     .background(Color(0xFF0A6C7A))
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                    imageVector = AppIcons.VolumeUp,
                     contentDescription = "Replay spoken prompt",
                     tint = Color.White,
                     modifier = Modifier.size(24.dp)
                 )
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "${quest.emoji}  ${quest.title}  •  ${state.activeStage.shortTitle}",
                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    color = Color(0xFF0A6C7A)
+                    color = Color(0xFF0A6C7A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = feedback?.headline ?: quest.prompt,
-                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 17.sp),
-                    color = Color(0xFF1C2A44)
+                    style = MaterialTheme.typography.titleMedium.copy(fontSize = 16.sp),
+                    color = Color(0xFF1C2A44),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -596,63 +653,66 @@ private fun BottomActionDock(
     onCheckQuest: () -> Unit,
     onNextQuest: () -> Unit,
     onAdjustReadHour: (Int) -> Unit,
-    onAdjustReadMinute: (Int) -> Unit
+    onAdjustReadMinuteStep: (Int) -> Unit,
+    onAdjustReadMinuteDelta: (Int) -> Unit
 ) {
+    val compactFont = LocalDensity.current.fontScale >= 1.25f
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier.fillMaxWidth()
     ) {
         // Tactile Read-the-Clock Stepper Picker (when in READ_CLOCK quest and not yet solved)
-        if (state.mode == AppMode.STORY_QUEST &&
-            state.currentQuest?.type == QuestType.READ_CLOCK &&
-            state.feedback?.isCorrect != true
-        ) {
+        if (state.isReadQuestUnsolved) {
             ReadClockStepperRow(
                 hour12 = state.readGuessHour12,
                 minute = state.readGuessMinute,
-                showMinutes = state.activeStage.showMinuteHand,
+                stage = state.activeStage,
                 onAdjustHour = onAdjustReadHour,
-                onAdjustMinute = onAdjustReadMinute
+                onAdjustMinuteStep = onAdjustReadMinuteStep,
+                onAdjustMinuteDelta = onAdjustReadMinuteDelta
             )
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
         }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(if (compactFont) 6.dp else 8.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            // Magic Peek X-Ray Toggle Pill (48dp+)
+            // Magic Peek X-Ray Toggle Pill (min 52dp, expands safely at 1.5x font scale!)
             Surface(
                 shape = RoundedCornerShape(24.dp),
                 color = if (state.magicPeekEnabled) Color(0xFF1C2A44) else Color(0xF2FFFDF6),
                 shadowElevation = 3.dp,
                 modifier = Modifier
-                    .height(52.dp)
+                    .heightIn(min = 52.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .clickable(onClick = onToggleMagicPeek)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp)
+                    modifier = Modifier.padding(horizontal = if (compactFont) 9.dp else 12.dp, vertical = 8.dp)
                 ) {
                     Icon(
-                        imageVector = if (state.magicPeekEnabled) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                        imageVector = if (state.magicPeekEnabled) AppIcons.Visibility else AppIcons.VisibilityOff,
                         contentDescription = "Toggle Magic Peek X-Ray",
                         tint = if (state.magicPeekEnabled) Color(0xFFFFD166) else Color(0xFF3E4B63),
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(6.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
                         text = "X-Ray",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = if (state.magicPeekEnabled) Color.White else Color(0xFF1C2A44)
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = if (compactFont) 12.sp else 14.sp
+                        ),
+                        color = if (state.magicPeekEnabled) Color.White else Color(0xFF1C2A44),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
 
             if (state.mode == AppMode.EXPLORE) {
-                // Synced Digital Bridge (tappable to hear time aloud!)
                 if (state.showDigitalBridge) {
                     Surface(
                         shape = RoundedCornerShape(24.dp),
@@ -660,25 +720,35 @@ private fun BottomActionDock(
                         shadowElevation = 3.dp,
                         modifier = Modifier
                             .weight(1f)
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(24.dp))
                             .clickable(onClick = onSpeakTime)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.Center,
-                            modifier = Modifier.fillMaxSize()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
                         ) {
                             Text(
                                 text = ClockMath.formatDigital(state.totalMinutes, state.activeStage),
-                                style = MaterialTheme.typography.headlineMedium,
-                                color = Color(0xFF1C2A44)
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontSize = if (compactFont) 17.sp else 22.sp
+                                ),
+                                color = Color(0xFF1C2A44),
+                                maxLines = 1,
+                                softWrap = false
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(4.dp))
                             Text(
                                 text = ClockMath.formatAmPm(state.totalMinutes),
-                                style = MaterialTheme.typography.labelLarge,
-                                color = Color(0xFFC43E1C)
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = if (compactFont) 11.sp else 13.sp
+                                ),
+                                color = Color(0xFFC43E1C),
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -686,36 +756,43 @@ private fun BottomActionDock(
                     Spacer(Modifier.weight(1f))
                 }
 
-                // Big "Quests" quick launch or Speak button
                 Button(
                     onClick = onSpeakTime,
                     shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = if (compactFont) 10.dp else 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFC43E1C)),
-                    modifier = Modifier.height(52.dp)
+                    modifier = Modifier.heightIn(min = 52.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.VolumeUp,
+                        imageVector = AppIcons.VolumeUp,
                         contentDescription = null,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
-                    Spacer(Modifier.width(5.dp))
-                    Text("Say It!", style = MaterialTheme.typography.labelLarge)
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = "Say It!",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontSize = if (compactFont) 12.sp else 14.sp
+                        ),
+                        maxLines = 1,
+                        softWrap = false
+                    )
                 }
             } else {
-                // Story Quest Mode: Check Time or Next Adventure!
                 val solved = state.feedback?.isCorrect == true
                 Button(
                     onClick = if (solved) onNextQuest else onCheckQuest,
                     shape = RoundedCornerShape(24.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (solved) Color(0xFF2B9348) else Color(0xFFC43E1C)
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(52.dp)
+                        .heightIn(min = 52.dp)
                 ) {
                     Icon(
-                        imageVector = if (solved) Icons.Rounded.PlayArrow else Icons.Rounded.Check,
+                        imageVector = if (solved) AppIcons.PlayArrow else AppIcons.Check,
                         contentDescription = null,
                         modifier = Modifier.size(22.dp)
                     )
@@ -727,7 +804,187 @@ private fun BottomActionDock(
                             else -> "Check Time!"
                         },
                         style = MaterialTheme.typography.titleMedium,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Tactile Read-the-Clock Stepper Picker.
+ * - Stage 1: Hour-only stepper + "o'clock"
+ * - Stages 2–4: Single responsive Hour + Minute row (scales at 1.5x font scale!)
+ * - Stage 5 (snapMinutes == 1): Ergonomic ±5 / ±1 minute controls + press-and-hold repeat
+ *   (kills the 48-tap wall while keeping every target >= 44–48dp on 360dp phones!).
+ */
+@Composable
+private fun ReadClockStepperRow(
+    hour12: Int,
+    minute: Int,
+    stage: SkillStage,
+    onAdjustHour: (Int) -> Unit,
+    onAdjustMinuteStep: (Int) -> Unit,
+    onAdjustMinuteDelta: (Int) -> Unit
+) {
+    val showMinutes = stage.showMinuteHand
+    val isStage5Exact = stage == SkillStage.STAGE_5_EXACT_MINUTES
+
+    Surface(
+        shape = RoundedCornerShape(22.dp),
+        color = Color(0xF5FFFDF6),
+        shadowElevation = 3.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        if (isStage5Exact) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                // Row 1: Hour stepper + combined live digital preview
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Hour",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFFC43E1C),
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+                    RepeatableStepperButton(
+                        icon = AppIcons.Remove,
+                        tint = Color(0xFFC43E1C),
+                        contentDesc = "Previous hour",
+                        onStep = { onAdjustHour(-1) }
+                    )
+                    Text(
+                        text = "$hour12:${minute.toString().padStart(2, '0')}",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color(0xFF1C2A44),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .widthIn(min = 84.dp)
+                            .padding(horizontal = 8.dp)
+                    )
+                    RepeatableStepperButton(
+                        icon = AppIcons.Add,
+                        tint = Color(0xFFC43E1C),
+                        contentDesc = "Next hour",
+                        onStep = { onAdjustHour(1) }
+                    )
+                }
+
+                // Row 2: Stage 5 ±5 / ±1 minute jump controls (reaches :48 in just 3 taps!)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    MinuteDeltaPillButton(
+                        label = "-5",
+                        contentDesc = "Subtract 5 minutes",
+                        onStep = { onAdjustMinuteDelta(-5) }
+                    )
+                    MinuteDeltaPillButton(
+                        label = "-1",
+                        contentDesc = "Subtract 1 minute",
+                        onStep = { onAdjustMinuteDelta(-1) }
+                    )
+                    Text(
+                        text = ":${minute.toString().padStart(2, '0')}",
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold),
+                        color = Color(0xFF0A6C7A),
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(min = 44.dp)
+                    )
+                    MinuteDeltaPillButton(
+                        label = "+1",
+                        contentDesc = "Add 1 minute",
+                        onStep = { onAdjustMinuteDelta(1) }
+                    )
+                    MinuteDeltaPillButton(
+                        label = "+5",
+                        contentDesc = "Add 5 minutes",
+                        onStep = { onAdjustMinuteDelta(5) }
+                    )
+                }
+            }
+        } else {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 8.dp, vertical = 8.dp)
+            ) {
+                RepeatableStepperButton(
+                    icon = AppIcons.Remove,
+                    tint = Color(0xFFC43E1C),
+                    contentDesc = "Previous hour",
+                    onStep = { onAdjustHour(-1) }
+                )
+                Text(
+                    text = hour12.toString(),
+                    style = MaterialTheme.typography.headlineMedium,
+                    color = Color(0xFFC43E1C),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier
+                        .widthIn(min = 38.dp)
+                        .padding(horizontal = 4.dp)
+                )
+                RepeatableStepperButton(
+                    icon = AppIcons.Add,
+                    tint = Color(0xFFC43E1C),
+                    contentDesc = "Next hour",
+                    onStep = { onAdjustHour(1) }
+                )
+
+                if (showMinutes) {
+                    Text(
+                        text = ":",
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color(0xFF1C2A44),
+                        modifier = Modifier.padding(horizontal = 4.dp)
+                    )
+                    RepeatableStepperButton(
+                        icon = AppIcons.Remove,
+                        tint = Color(0xFF0A6C7A),
+                        contentDesc = "Previous minutes",
+                        onStep = { onAdjustMinuteStep(-1) }
+                    )
+                    Text(
+                        text = minute.toString().padStart(2, '0'),
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = Color(0xFF0A6C7A),
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .widthIn(min = 44.dp)
+                            .padding(horizontal = 4.dp)
+                    )
+                    RepeatableStepperButton(
+                        icon = AppIcons.Add,
+                        tint = Color(0xFF0A6C7A),
+                        contentDesc = "Next minutes",
+                        onStep = { onAdjustMinuteStep(1) }
+                    )
+                } else {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "o'clock",
+                        style = MaterialTheme.typography.titleLarge,
+                        color = Color(0xFF1C2A44),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -736,99 +993,96 @@ private fun BottomActionDock(
 }
 
 @Composable
-private fun ReadClockStepperRow(
-    hour12: Int,
-    minute: Int,
-    showMinutes: Boolean,
-    onAdjustHour: (Int) -> Unit,
-    onAdjustMinute: (Int) -> Unit
+private fun MinuteDeltaPillButton(
+    label: String,
+    contentDesc: String,
+    onStep: () -> Unit
 ) {
-    Surface(
-        shape = RoundedCornerShape(22.dp),
-        color = Color(0xF5FFFDF6),
-        shadowElevation = 3.dp,
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
-        ) {
-            // Hour Stepper (Coral-coded to match Hour Hand!)
-            StepperButton(
-                icon = Icons.Rounded.Remove,
-                tint = Color(0xFFC43E1C),
-                contentDesc = "Previous hour",
-                onClick = { onAdjustHour(-1) }
-            )
-            Text(
-                text = hour12.toString(),
-                style = MaterialTheme.typography.headlineMedium,
-                color = Color(0xFFC43E1C),
-                textAlign = TextAlign.Center,
-                modifier = Modifier.width(44.dp)
-            )
-            StepperButton(
-                icon = Icons.Rounded.Add,
-                tint = Color(0xFFC43E1C),
-                contentDesc = "Next hour",
-                onClick = { onAdjustHour(1) }
-            )
+    val scope = rememberCoroutineScope()
+    val currentOnStep by rememberUpdatedState(onStep)
+    val tint = Color(0xFF0A6C7A)
 
-            if (showMinutes) {
-                Text(
-                    text = ":",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color(0xFF1C2A44),
-                    modifier = Modifier.padding(horizontal = 6.dp)
-                )
-                // Minute Stepper (Teal-coded to match Star Minute Hand!)
-                StepperButton(
-                    icon = Icons.Rounded.Remove,
-                    tint = Color(0xFF0A6C7A),
-                    contentDesc = "Previous minutes",
-                    onClick = { onAdjustMinute(-1) }
-                )
-                Text(
-                    text = minute.toString().padStart(2, '0'),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = Color(0xFF0A6C7A),
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(48.dp)
-                )
-                StepperButton(
-                    icon = Icons.Rounded.Add,
-                    tint = Color(0xFF0A6C7A),
-                    contentDesc = "Next minutes",
-                    onClick = { onAdjustMinute(1) }
-                )
-            } else {
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    text = "o'clock",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = Color(0xFF1C2A44)
-                )
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .widthIn(min = 48.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(tint.copy(alpha = 0.14f))
+            .semantics {
+                contentDescription = contentDesc
+                role = Role.Button
+                onClick(label = contentDesc) {
+                    currentOnStep()
+                    true
+                }
             }
-        }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    currentOnStep()
+                    val repeatJob = scope.launch {
+                        delay(380L)
+                        while (isActive) {
+                            currentOnStep()
+                            delay(140L)
+                        }
+                    }
+                    waitForUpOrCancellation()
+                    repeatJob.cancel()
+                }
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+            color = tint,
+            maxLines = 1,
+            softWrap = false
+        )
     }
 }
 
 @Composable
-private fun StepperButton(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+private fun RepeatableStepperButton(
+    icon: ImageVector,
     tint: Color,
     contentDesc: String,
-    onClick: () -> Unit
+    onStep: () -> Unit
 ) {
+    val scope = rememberCoroutineScope()
+    val currentOnStep by rememberUpdatedState(onStep)
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .size(48.dp)
             .clip(CircleShape)
             .background(tint.copy(alpha = 0.14f))
-            .clickable(onClick = onClick)
-            .semantics { contentDescription = contentDesc }
+            .semantics {
+                contentDescription = contentDesc
+                role = Role.Button
+                onClick(label = contentDesc) {
+                    currentOnStep()
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    currentOnStep()
+                    val repeatJob = scope.launch {
+                        delay(380L)
+                        while (isActive) {
+                            currentOnStep()
+                            delay(140L)
+                        }
+                    }
+                    waitForUpOrCancellation()
+                    repeatJob.cancel()
+                }
+            }
     ) {
         Icon(
             imageVector = icon,

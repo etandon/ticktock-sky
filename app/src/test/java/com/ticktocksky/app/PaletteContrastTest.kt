@@ -6,8 +6,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Verifies Priya Nair's non-negotiable >= 4.5:1 WCAG figure-ground contrast requirement
- * across EVERY Clocksmith dial theme.
+ * Verifies >= 4.5:1 WCAG figure-ground contrast across EVERY Clocksmith dial theme
+ * and Toybox locked states.
  */
 class PaletteContrastTest {
 
@@ -38,5 +38,14 @@ class PaletteContrastTest {
                 badgeContrast >= 4.5
             )
         }
+    }
+
+    @Test
+    fun toyboxLockedItems_meetWcag45To1Contrast() {
+        val ratio = ClockPalettes.contrastRatio(
+            ClockPalettes.TOYBOX_LOCKED_INK_ARGB,
+            ClockPalettes.TOYBOX_LOCKED_BG_ARGB
+        )
+        assertTrue("Toybox locked text contrast ($ratio) must be >= 4.5", ratio >= 4.5)
     }
 }

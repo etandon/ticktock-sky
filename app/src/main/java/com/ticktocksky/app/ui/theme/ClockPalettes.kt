@@ -44,6 +44,10 @@ data class ClockPalette(
 
 object ClockPalettes {
 
+    // Verified >= 6.8:1 WCAG contrast for locked Toybox items
+    const val TOYBOX_LOCKED_BG_ARGB: Long = 0xFFEDEAE4
+    const val TOYBOX_LOCKED_INK_ARGB: Long = 0xFF474E5B
+
     fun forTheme(theme: ClockTheme): ClockPalette = when (theme) {
         ClockTheme.CLASSIC_WOOD -> ClockPalette(
             bezelOuterArgb = 0xFF8C532A,

@@ -3,6 +3,7 @@ package com.ticktocksky.app.ui.components
 import android.graphics.Paint
 import android.graphics.Typeface
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -16,7 +17,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,23 +46,28 @@ import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.SkillStage
 import com.ticktocksky.app.ui.theme.ClockPalette
 import kotlinx.coroutines.delay
-import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.sin
 
+private enum class ActiveDragHand {
+    HOUR,
+    MINUTE
+}
+
 /**
  * Centerpiece interactive geared analog clock built on pure Jetpack Compose Canvas.
  *
- * Honors all 4 panelist engineering contracts:
- * 1. Single-source continuous totalMinutes (0f..1440f) -> strictly coupled hourAngle & minuteAngle.
- * 2. Stage 1 (Hour Explorers) omits minute hand & :05..:55 badges completely, extending a subtle
- *    translucent rim-tether from the short Hour Arrow to a 56dp outer grab-puck.
- * 3. Gesture isolation: >= 56dp outer grab-puck hitboxes; drag travel > 12dp immediately captures
- *    drag and suppresses all marimba numeral taps.
- * 4. Continuous 60fps drag + bouncy spring settle + CLOCK_TICK haptics + Magic Peek X-Ray layer
- *    (Hour-Zone pizza slices, translucent hub gears, half/quarter arcs, 5-min jump arcs & badges).
+ * Sprint 1 (F-A2 + E2) hardening:
+ * 1. Modular Animatable settle eliminates spring wrap-teleport glitches on midnight wraps & quest jumps.
+ * 2. Dynamic outerRadius inset guarantees 28dp active drag halo NEVER clips on 360dp phones.
+ * 3. Center dead-zone (18dp) prevents 180-degree (6h) hub singularities; fair overlap selection picks
+ *    strictly closer puck; inner-hub drag highlights the Hour Hand instead of enlarging Minute Puck.
+ * 4. Cached Paint/Typeface/Path and idle-gated coachPulse eliminate per-frame allocations & idle drain.
+ * 5. Destination Rule arc (9 -> 12 -> next hour house) clarifies the "quarter to" misconception.
+ * 6. TalkBack masks exact clock time when [maskReadAnswer] is true (unsolved READ_CLOCK puzzle).
  */
 @Composable
 fun GearedAnalogClock(
@@ -73,6 +79,8 @@ fun GearedAnalogClock(
     magicPeekEnabled: Boolean,
     highlightHourZone: Int?,
     highlightMinuteArcTo: Int?,
+    highlightDestinationHour: Int? = null,
+    maskReadAnswer: Boolean = false,
     lastTappedNumber: Int?,
     numberTapCounter: Int,
     onDragStart: () -> Unit,
@@ -83,7 +91,6 @@ fun GearedAnalogClock(
 ) {
     val view = LocalView.current
 
-    // Keep latest callbacks inside pointerInput without resetting ongoing touch gestures
     val currentTotalMinutes by rememberUpdatedState(totalMinutes)
     val currentStage by rememberUpdatedState(stage)
     val currentIsInteractive by rememberUpdatedState(isInteractive)
@@ -92,39 +99,56 @@ fun GearedAnalogClock(
     val currentOnDragEnd by rememberUpdatedState(onDragEnd)
     val currentOnNumberTapped by rememberUpdatedState(onNumberTapped)
 
-    // Smooth spring overshoot ONLY on release snap (zero latency during active drag!)
-    val animatedSnapMinutes by animateFloatAsState(
-        targetValue = totalMinutes,
-        animationSpec = spring(
-            dampingRatio = 0.58f,
-            stiffness = Spring.StiffnessMedium
-        ),
-        label = "clock_snap_spring"
-    )
-    // Avoid spring spinning 24h backwards when wrapping across midnight
-    val wrapJump = kotlin.math.abs(animatedSnapMinutes - totalMinutes) > 120f
-    val renderMinutes = if (isDragging || wrapJump) totalMinutes else animatedSnapMinutes
+    var activeDragHand by remember { mutableStateOf<ActiveDragHand?>(null) }
 
-    val hourAngleDeg = ClockMath.hourAngleDegrees(renderMinutes)
-    val minuteAngleDeg = ClockMath.minuteAngleDegrees(renderMinutes)
-    val activeHourZone = ClockMath.continuousHourZone(renderMinutes)
+    // Modular Animatable settle: zero latency during drag, shortest-path spring on release,
+    // clean snap on large quest jumps (> 90 min) so hands NEVER teleport backward!
+    val animatedMinutes = remember { Animatable(totalMinutes) }
+    LaunchedEffect(totalMinutes, isDragging) {
+        if (isDragging) {
+            animatedMinutes.snapTo(totalMinutes)
+        } else {
+            val delta = ClockMath.shortestMinuteDelta(animatedMinutes.value, totalMinutes)
+            if (abs(delta) > 90f || abs(delta) < 0.05f) {
+                animatedMinutes.snapTo(totalMinutes)
+            } else {
+                animatedMinutes.animateTo(
+                    targetValue = animatedMinutes.value + delta,
+                    animationSpec = spring(
+                        dampingRatio = 0.58f,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                )
+                animatedMinutes.snapTo(ClockMath.normalizeMinutes(animatedMinutes.value))
+            }
+        }
+    }
 
-    val magicPeekAlpha by animateFloatAsState(
-        targetValue = if (magicPeekEnabled || highlightHourZone != null || highlightMinuteArcTo != null) 1f else 0f,
+    val isCoachingActive = highlightHourZone != null ||
+        highlightMinuteArcTo != null ||
+        highlightDestinationHour != null
+
+    val magicPeekAlphaState = animateFloatAsState(
+        targetValue = if (magicPeekEnabled || isCoachingActive) 1f else 0f,
         animationSpec = tween(durationMillis = 280),
         label = "magic_peek_alpha"
     )
 
-    val pulseTransition = rememberInfiniteTransition(label = "coaching_pulse")
-    val coachPulse by pulseTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "coach_glow"
-    )
+    // Gate infinite coaching pulse ONLY while coaching highlights are active (0fps idle overhead!)
+    val coachPulseValue = if (isCoachingActive) {
+        val pulseTransition = rememberInfiniteTransition(label = "coaching_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.58f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 650, easing = FastOutSlowInEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "coach_glow"
+        ).value
+    } else {
+        1f
+    }
 
     // Brief marimba tap ripple on numeral
     var pulsingNumber by remember { mutableStateOf<Int?>(null) }
@@ -136,26 +160,52 @@ fun GearedAnalogClock(
         }
     }
 
-    val spokenDescription = "Analog clock showing ${
-        ClockMath.spokenTime(renderMinutes, hourOnlyMode = !stage.showMinuteHand)
-    }"
+    // Cached Paint, Typeface & reusable Paths (zero per-frame allocations!)
+    val boldTypeface = remember { Typeface.create(Typeface.DEFAULT, Typeface.BOLD) }
+    val numeralPaint = remember(boldTypeface) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = boldTypeface
+        }
+    }
+    val badgePaint = remember(boldTypeface) {
+        Paint().apply {
+            isAntiAlias = true
+            textAlign = Paint.Align.CENTER
+            typeface = boldTypeface
+        }
+    }
+    val reusableArrowPath = remember { Path() }
+    val reusableStarPath = remember { Path() }
+
+    val spokenDescription = if (maskReadAnswer) {
+        "Analog clock puzzle. Look at the hands to tell Pip the time."
+    } else {
+        "Analog clock showing ${
+            ClockMath.spokenTime(totalMinutes, hourOnlyMode = !stage.showMinuteHand)
+        }"
+    }
 
     Canvas(
         modifier = modifier
-            .fillMaxWidth()
-            .aspectRatio(1f)
+            .fillMaxSize()
+            .aspectRatio(1f, matchHeightConstraintsFirst = false)
             .semantics { contentDescription = spokenDescription }
             .pointerInput(Unit) {
-                val dragThresholdPx = 12f * density // Priya's strict 12dp gesture-isolation contract
-                val minHitRadiusPx = 56f * density   // Minimum 56dp generous hit radius
+                val dragThresholdPx = 12f * density
+                val minHitRadiusPx = 56f * density
+                val centerDeadZonePx = 18f * density
 
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val cx = size.width / 2f
                     val cy = size.height / 2f
-                    val outerRadius = minOf(size.width, size.height) * 0.46f
+                    val halfMin = minOf(size.width, size.height) / 2f
+                    val puckHaloMargin = 29f * density
+                    val puckOrbitRadius = (halfMin - puckHaloMargin).coerceAtLeast(halfMin * 0.72f)
+                    val outerRadius = puckOrbitRadius / 0.91f
                     val dialRadius = outerRadius * 0.80f
-                    val puckOrbitRadius = outerRadius * 0.91f
                     val numeralRadius = dialRadius * 0.70f
 
                     val stageNow = currentStage
@@ -165,7 +215,7 @@ fun GearedAnalogClock(
 
                     val hourPuckPos = polarOffset(
                         cx, cy,
-                        if (!stageNow.showMinuteHand) puckOrbitRadius else dialRadius * 0.54f,
+                        if (!stageNow.showMinuteHand) puckOrbitRadius else dialRadius * 0.46f,
                         hDeg
                     )
                     val minutePuckPos = polarOffset(cx, cy, puckOrbitRadius, mDeg)
@@ -174,18 +224,21 @@ fun GearedAnalogClock(
                     val distToMinutePuck = hypot(down.position.x - minutePuckPos.x, down.position.y - minutePuckPos.y)
                     val distFromCenter = hypot(down.position.x - cx, down.position.y - cy)
 
-                    // Decide which hand would be dragged if the finger moves > 12dp
+                    // Fair overlap selection: when both pucks are within hit radius, pick strictly closer!
                     val draggingHourHand = when {
                         !stageNow.showMinuteHand -> true
+                        distToMinutePuck <= minHitRadiusPx && distToHourPuck <= minHitRadiusPx ->
+                            distToHourPuck < distToMinutePuck
                         distToMinutePuck <= minHitRadiusPx -> false
-                        distToHourPuck <= minHitRadiusPx && distToHourPuck < distToMinutePuck -> true
-                        distFromCenter < dialRadius * 0.52f -> true
+                        distToHourPuck <= minHitRadiusPx -> true
+                        distFromCenter < dialRadius * 0.50f -> true
                         else -> false
                     }
 
                     var dragCaptured = false
                     var totalTravel = 0f
                     var lastPos = down.position
+                    var inDeadZone = distFromCenter < centerDeadZonePx
                     var prevAngle = angleDegreesFromTop(cx, cy, down.position)
 
                     while (true) {
@@ -193,15 +246,16 @@ fun GearedAnalogClock(
                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
                         if (!change.pressed) {
                             if (dragCaptured) {
+                                activeDragHand = null
                                 currentOnDragEnd()
                             } else {
-                                // Strictly stationary tap (< 12dp travel): check marimba numerals 1..12!
+                                // Strictly stationary tap (< 12dp travel): check marimba numerals 1..12
                                 val tappedHour = findTappedNumeral(
                                     touch = down.position,
                                     cx = cx,
                                     cy = cy,
                                     numeralRadius = numeralRadius,
-                                    hitRadiusPx = 30f * density
+                                    hitRadiusPx = (dialRadius * 0.24f).coerceIn(22f * density, 32f * density)
                                 )
                                 if (tappedHour != null) {
                                     view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
@@ -220,33 +274,59 @@ fun GearedAnalogClock(
 
                         if (!dragCaptured && currentIsInteractive && totalTravel > dragThresholdPx) {
                             dragCaptured = true
+                            activeDragHand = if (draggingHourHand) ActiveDragHand.HOUR else ActiveDragHand.MINUTE
                             currentOnDragStart()
+                            val currentDist = hypot(change.position.x - cx, change.position.y - cy)
+                            inDeadZone = currentDist < centerDeadZonePx
                             prevAngle = angleDegreesFromTop(cx, cy, change.position)
                         }
 
                         if (dragCaptured && currentIsInteractive) {
                             change.consume()
-                            val currAngle = angleDegreesFromTop(cx, cy, change.position)
-                            val delta = ClockMath.shortestAngularDelta(prevAngle, currAngle)
-                            prevAngle = currAngle
-                            if (delta != 0f) {
-                                val crossedSnap = currentOnDragDelta(delta, draggingHourHand)
-                                if (crossedSnap) {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val currentDist = hypot(change.position.x - cx, change.position.y - cy)
+                            if (currentDist < centerDeadZonePx) {
+                                // Pause angle delta inside hub dead-zone so swiping across center never jumps 6h!
+                                inDeadZone = true
+                            } else {
+                                val currAngle = angleDegreesFromTop(cx, cy, change.position)
+                                if (inDeadZone) {
+                                    // Smoothly re-anchor angle on leaving hub dead-zone
+                                    inDeadZone = false
+                                    prevAngle = currAngle
+                                } else {
+                                    val delta = ClockMath.shortestAngularDelta(prevAngle, currAngle)
+                                    prevAngle = currAngle
+                                    if (delta != 0f) {
+                                        val crossedSnap = currentOnDragDelta(delta, draggingHourHand)
+                                        if (crossedSnap) {
+                                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                    activeDragHand = null
                 }
             }
     ) {
+        val renderMinutes = ClockMath.normalizeMinutes(
+            if (isDragging) totalMinutes else animatedMinutes.value
+        )
+        val hourAngleDeg = ClockMath.hourAngleDegrees(renderMinutes)
+        val minuteAngleDeg = ClockMath.minuteAngleDegrees(renderMinutes)
+        val activeHourZone = ClockMath.continuousHourZone(renderMinutes)
+        val magicPeekAlpha = magicPeekAlphaState.value
+
         val cx = size.width / 2f
         val cy = size.height / 2f
         val center = Offset(cx, cy)
-        val outerRadius = minOf(size.width, size.height) * 0.46f
+        val halfMin = minOf(size.width, size.height) / 2f
+        val puckHaloMargin = 29f * density
+        val puckOrbitRadius = (halfMin - puckHaloMargin).coerceAtLeast(halfMin * 0.72f)
+        val outerRadius = puckOrbitRadius / 0.91f
         val bezelRadius = outerRadius * 0.875f
         val dialRadius = outerRadius * 0.80f
-        val puckOrbitRadius = outerRadius * 0.91f
         val numeralRadius = dialRadius * 0.70f
 
         // 1. Subtle soft drop shadow behind clock bezel
@@ -261,7 +341,7 @@ fun GearedAnalogClock(
         drawCircle(color = palette.bezelInner, radius = bezelRadius * 0.955f, center = center)
         drawCircle(color = palette.dialSurface, radius = dialRadius, center = center)
 
-        // 3. X-Ray "Magic Peek" Scaffolding Layer (Hour-Zone Pizza Slices, Half/Quarter guides, Hub Gears)
+        // 3. X-Ray "Magic Peek" Scaffolding Layer
         if (magicPeekAlpha > 0.01f) {
             drawHourZoneSlices(
                 center = center,
@@ -269,7 +349,7 @@ fun GearedAnalogClock(
                 activeHourZone = activeHourZone,
                 highlightHourZone = highlightHourZone,
                 alpha = magicPeekAlpha,
-                coachPulse = coachPulse,
+                coachPulse = coachPulseValue,
                 palette = palette
             )
 
@@ -285,7 +365,6 @@ fun GearedAnalogClock(
             }
 
             if (stage.showQuarterGuides) {
-                // Soft quarter-past (12->3) and quarter-to (9->12) visual cues
                 drawArc(
                     color = palette.minuteHand.copy(alpha = 0.18f * magicPeekAlpha),
                     startAngle = -90f,
@@ -293,7 +372,7 @@ fun GearedAnalogClock(
                     useCenter = false,
                     topLeft = Offset(cx - dialRadius * 0.91f, cy - dialRadius * 0.91f),
                     size = Size(dialRadius * 1.82f, dialRadius * 1.82f),
-                    style = Stroke(width = 7f * density, cap = StrokeCap.Round)
+                    style = Stroke(width = (dialRadius * 0.055f).coerceIn(4f * density, 7f * density), cap = StrokeCap.Round)
                 )
                 drawArc(
                     color = palette.hourHand.copy(alpha = 0.16f * magicPeekAlpha),
@@ -302,11 +381,40 @@ fun GearedAnalogClock(
                     useCenter = false,
                     topLeft = Offset(cx - dialRadius * 0.91f, cy - dialRadius * 0.91f),
                     size = Size(dialRadius * 1.82f, dialRadius * 1.82f),
-                    style = Stroke(width = 7f * density, cap = StrokeCap.Round)
+                    style = Stroke(width = (dialRadius * 0.055f).coerceIn(4f * density, 7f * density), cap = StrokeCap.Round)
                 )
             }
 
-            // Translucent interlocking hub gears showing mechanical 12:1 gearing!
+            // E2: Destination Rule Arc for "quarter to" (9 -> 12 + pulsing next hour house marker!)
+            if (highlightDestinationHour != null) {
+                val destArcRadius = dialRadius * 0.89f
+                drawArc(
+                    color = palette.hourZoneHighlight.copy(alpha = (0.85f * coachPulseValue * magicPeekAlpha).coerceIn(0f, 1f)),
+                    startAngle = 180f,
+                    sweepAngle = 90f,
+                    useCenter = false,
+                    topLeft = Offset(cx - destArcRadius, cy - destArcRadius),
+                    size = Size(destArcRadius * 2f, destArcRadius * 2f),
+                    style = Stroke(
+                        width = (dialRadius * 0.06f).coerceIn(4.5f * density, 7.5f * density),
+                        cap = StrokeCap.Round,
+                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(12f * density, 7f * density))
+                    )
+                )
+                val destPos = polarOffset(cx, cy, numeralRadius, (highlightDestinationHour % 12) * 30f)
+                drawCircle(
+                    color = palette.minuteHand.copy(alpha = 0.28f * coachPulseValue * magicPeekAlpha),
+                    radius = (dialRadius * 0.17f).coerceIn(14f * density, 22f * density),
+                    center = destPos
+                )
+                drawCircle(
+                    color = palette.minuteHand.copy(alpha = 0.85f * coachPulseValue * magicPeekAlpha),
+                    radius = (dialRadius * 0.17f).coerceIn(14f * density, 22f * density),
+                    center = destPos,
+                    style = Stroke(width = 2.4f * density)
+                )
+            }
+
             if (stage.showMinuteHand) {
                 drawTranslucentHubGears(
                     center = center,
@@ -318,20 +426,19 @@ fun GearedAnalogClock(
                 )
             }
 
-            // 5-Minute Jump Arcs in Stages 4–5 (strictly omitted in Stage 1!)
             if (stage.showMinuteBadges) {
                 val targetArcMinutes = highlightMinuteArcTo ?: ClockMath.minute(renderMinutes)
                 drawFiveMinuteJumpArcs(
                     center = center,
                     arcRadius = dialRadius * 0.93f,
                     upToMinutes = targetArcMinutes,
-                    alpha = magicPeekAlpha * (if (highlightMinuteArcTo != null) coachPulse else 0.85f),
+                    alpha = magicPeekAlpha * (if (highlightMinuteArcTo != null) coachPulseValue else 0.85f),
                     color = palette.minuteHand
                 )
             }
         }
 
-        // 4. Tick Marks (Stage 1 shows ONLY clean 12 hour dots; Stages 2–5 show full minute ticks)
+        // 4. Tick Marks
         drawDialTicks(
             center = center,
             dialRadius = dialRadius,
@@ -339,28 +446,30 @@ fun GearedAnalogClock(
             palette = palette
         )
 
-        // 5. Outer :05..:55 Skip-Count Badges (Stages 4–5 ONLY; strictly omitted in Stage 1!)
+        // 5. Outer :05..:55 Skip-Count Badges (Stages 4–5 ONLY)
         if (stage.showMinuteBadges && magicPeekAlpha > 0.05f) {
             drawOuterMinuteBadges(
                 center = center,
                 badgeOrbitRadius = bezelRadius * 0.975f,
+                dialRadius = dialRadius,
                 alpha = magicPeekAlpha,
-                palette = palette
+                palette = palette,
+                paint = badgePaint
             )
         }
 
-        // 6. Crisp High-Contrast Numerals 1..12 (with marimba tap pulse ring!)
+        // 6. Crisp High-Contrast Numerals 1..12
         drawClockNumerals(
             center = center,
             numeralRadius = numeralRadius,
             dialRadius = dialRadius,
             pulsingNumber = pulsingNumber,
             activeHourZone = if (magicPeekAlpha > 0.2f) (highlightHourZone ?: activeHourZone) else null,
-            palette = palette
+            palette = palette,
+            paint = numeralPaint
         )
 
         // 7. Dual-Coded Colorblind-Safe Hands
-        // 7a. Stage 1 Translucent Hour-Hand Rim-Tether -> Outer 56dp Grab-Puck
         if (!stage.showMinuteHand) {
             val tetherStart = polarOffset(cx, cy, dialRadius * 0.46f, hourAngleDeg)
             val tetherEnd = polarOffset(cx, cy, puckOrbitRadius, hourAngleDeg)
@@ -374,49 +483,59 @@ fun GearedAnalogClock(
             )
         }
 
-        // 7b. Short, Chunky Rounded-Arrow HOUR Hand
+        // Subtle tactile glow on Hour Hand when directly dragging inner hour hand in Stages 2–5
+        val isDraggingHourInMultiHand = stage.showMinuteHand && isDragging && activeDragHand == ActiveDragHand.HOUR
         drawHourArrowHand(
             center = center,
             angleDeg = hourAngleDeg,
             length = dialRadius * 0.46f,
+            dialRadius = dialRadius,
             color = palette.hourHand,
-            dialSurface = palette.dialSurface
+            dialSurface = palette.dialSurface,
+            highlightGlow = isDraggingHourInMultiHand,
+            arrowPath = reusableArrowPath
         )
 
-        // 7c. Long, Sleek Star-Tipped MINUTE Hand (OMITTED completely in Stage 1!)
         if (stage.showMinuteHand) {
             drawMinuteStarHand(
                 center = center,
                 angleDeg = minuteAngleDeg,
                 length = dialRadius * 0.62f,
+                dialRadius = dialRadius,
                 color = palette.minuteHand,
-                dialSurface = palette.dialSurface
+                dialSurface = palette.dialSurface,
+                starPath = reusableStarPath
             )
         }
 
         // 8. Center golden cap pin
-        drawCircle(color = palette.centerHub, radius = 11f * density, center = center)
-        drawCircle(color = palette.dialSurface, radius = 4.5f * density, center = center)
+        val hubRadius = (dialRadius * 0.09f).coerceIn(8f * density, 11f * density)
+        drawCircle(color = palette.centerHub, radius = hubRadius, center = center)
+        drawCircle(color = palette.dialSurface, radius = hubRadius * 0.42f, center = center)
 
-        // 9. Oversized Outer Grab-Puck (56dp visual + touch target so fingers never obscure numerals!)
+        // 9. Oversized Outer Grab-Puck (guaranteed unclipped on 360dp+ dials!)
         if (isInteractive) {
+            val puckBaseRadius = (dialRadius * 0.16f).coerceIn(15f * density, 19f * density)
             if (!stage.showMinuteHand) {
-                // Stage 1: Outer Arrow Grab-Puck for Hour Hand
                 val puckCenter = polarOffset(cx, cy, puckOrbitRadius, hourAngleDeg)
                 drawOuterGrabPuck(
                     center = puckCenter,
+                    baseRadius = puckBaseRadius,
                     color = palette.hourHand,
                     isStar = false,
-                    isActiveDrag = isDragging
+                    isActiveDrag = isDragging,
+                    starPath = reusableStarPath
                 )
             } else {
-                // Stages 2–5: Outer Star Grab-Puck for geared Minute Hand
                 val puckCenter = polarOffset(cx, cy, puckOrbitRadius, minuteAngleDeg)
+                val minuteDragActive = isDragging && activeDragHand != ActiveDragHand.HOUR
                 drawOuterGrabPuck(
                     center = puckCenter,
+                    baseRadius = puckBaseRadius,
                     color = palette.minuteHand,
                     isStar = true,
-                    isActiveDrag = isDragging
+                    isActiveDrag = minuteDragActive,
+                    starPath = reusableStarPath
                 )
             }
         }
@@ -437,8 +556,6 @@ private fun DrawScope.drawHourZoneSlices(
     val arcSize = Size(sliceRadius * 2f, sliceRadius * 2f)
 
     for (hour in 1..12) {
-        // Hour 12 owns [0°, 30°) from top -> Canvas startAngle = -90°
-        // Hour h owns [(h % 12) * 30°, (h % 12 + 1) * 30°)
         val startAngle = -90f + (hour % 12) * 30f
         val isCoached = highlightHourZone == hour
         val isActive = activeHourZone == hour
@@ -459,8 +576,7 @@ private fun DrawScope.drawHourZoneSlices(
             size = arcSize
         )
 
-        // Subtle pizza-slice divider lines so Hour-Zones are unmistakable!
-        val dividerRad = Math.toRadians((startAngle).toDouble())
+        val dividerRad = Math.toRadians(startAngle.toDouble())
         drawLine(
             color = palette.tickMinor.copy(alpha = 0.25f * alpha),
             start = center,
@@ -471,7 +587,6 @@ private fun DrawScope.drawHourZoneSlices(
             strokeWidth = 1.2f * density
         )
 
-        // Bold glowing outer boundary on active or coached hour-zone!
         if (isCoached || isActive) {
             drawArc(
                 color = (if (isCoached) palette.hourHand else palette.hourZoneHighlight)
@@ -481,7 +596,7 @@ private fun DrawScope.drawHourZoneSlices(
                 useCenter = false,
                 topLeft = topLeft,
                 size = arcSize,
-                style = Stroke(width = (if (isCoached) 6f else 4f) * density, cap = StrokeCap.Round)
+                style = Stroke(width = (if (isCoached) 5.5f else 3.8f) * density, cap = StrokeCap.Round)
             )
         }
     }
@@ -495,7 +610,6 @@ private fun DrawScope.drawTranslucentHubGears(
     alpha: Float,
     gearColor: Color
 ) {
-    // Central main gear rotating with hour hand
     drawGearWheel(
         center = center,
         radius = dialRadius * 0.24f,
@@ -503,7 +617,6 @@ private fun DrawScope.drawTranslucentHubGears(
         rotationDeg = hourAngleDeg,
         color = gearColor.copy(alpha = 0.20f * alpha)
     )
-    // Meshing pinion gear rotating in opposite direction with minute hand
     val pinionCenter = Offset(center.x + dialRadius * 0.26f, center.y + dialRadius * 0.16f)
     drawGearWheel(
         center = pinionCenter,
@@ -522,9 +635,9 @@ private fun DrawScope.drawGearWheel(
     color: Color
 ) {
     rotate(degrees = rotationDeg, pivot = center) {
-        drawCircle(color = color, radius = radius * 0.82f, center = center, style = Stroke(width = 4.5f * density))
+        drawCircle(color = color, radius = radius * 0.82f, center = center, style = Stroke(width = 4f * density))
         for (i in 0 until teeth) {
-            val angleRad = Math.toRadians((i * (360.0 / teeth)))
+            val angleRad = Math.toRadians(i * (360.0 / teeth))
             val inner = Offset(
                 center.x + cos(angleRad).toFloat() * radius * 0.80f,
                 center.y + sin(angleRad).toFloat() * radius * 0.80f
@@ -533,7 +646,7 @@ private fun DrawScope.drawGearWheel(
                 center.x + cos(angleRad).toFloat() * radius,
                 center.y + sin(angleRad).toFloat() * radius
             )
-            drawLine(color = color, start = inner, end = outer, strokeWidth = 5f * density, cap = StrokeCap.Butt)
+            drawLine(color = color, start = inner, end = outer, strokeWidth = 4.5f * density, cap = StrokeCap.Butt)
         }
     }
 }
@@ -557,7 +670,7 @@ private fun DrawScope.drawFiveMinuteJumpArcs(
             useCenter = false,
             topLeft = topLeft,
             size = arcSize,
-            style = Stroke(width = 4.5f * density, cap = StrokeCap.Round)
+            style = Stroke(width = 4.2f * density, cap = StrokeCap.Round)
         )
     }
 }
@@ -584,7 +697,7 @@ private fun DrawScope.drawDialTicks(
             color = if (isHourTick) palette.tickMajor else palette.tickMinor,
             start = start,
             end = end,
-            strokeWidth = (if (isHourTick) 3.2f else 1.5f) * density,
+            strokeWidth = (if (isHourTick) 3.0f else 1.4f) * density,
             cap = StrokeCap.Round
         )
     }
@@ -593,16 +706,14 @@ private fun DrawScope.drawDialTicks(
 private fun DrawScope.drawOuterMinuteBadges(
     center: Offset,
     badgeOrbitRadius: Float,
+    dialRadius: Float,
     alpha: Float,
-    palette: ClockPalette
+    palette: ClockPalette,
+    paint: Paint
 ) {
-    val paint = Paint().apply {
-        isAntiAlias = true
-        color = palette.minuteBadgeInk.copy(alpha = alpha).toArgb()
-        textAlign = Paint.Align.CENTER
-        textSize = 10.5f * density
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
+    val badgeRadius = (dialRadius * 0.095f).coerceIn(9.5f * density, 12f * density)
+    paint.color = palette.minuteBadgeInk.copy(alpha = alpha).toArgb()
+    paint.textSize = (badgeRadius * 0.88f).coerceIn(8.5f * density, 10.5f * density)
     val textYOffset = -(paint.descent() + paint.ascent()) / 2f
 
     for (h in 1..12) {
@@ -612,7 +723,7 @@ private fun DrawScope.drawOuterMinuteBadges(
 
         drawCircle(
             color = palette.minuteBadgeBg.copy(alpha = 0.92f * alpha),
-            radius = 12f * density,
+            radius = badgeRadius,
             center = pos
         )
         drawContext.canvas.nativeCanvas.drawText(
@@ -630,14 +741,10 @@ private fun DrawScope.drawClockNumerals(
     dialRadius: Float,
     pulsingNumber: Int?,
     activeHourZone: Int?,
-    palette: ClockPalette
+    palette: ClockPalette,
+    paint: Paint
 ) {
-    val baseSize = (dialRadius * 0.195f).coerceIn(18f * density, 28f * density)
-    val paint = Paint().apply {
-        isAntiAlias = true
-        textAlign = Paint.Align.CENTER
-        typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
-    }
+    val baseSize = (dialRadius * 0.19f).coerceIn(13f * density, 26f * density)
 
     for (hour in 1..12) {
         val deg = (hour % 12) * 30f
@@ -648,19 +755,19 @@ private fun DrawScope.drawClockNumerals(
         if (isPulsing) {
             drawCircle(
                 color = palette.hourZoneHighlight.copy(alpha = 0.45f),
-                radius = 22f * density,
+                radius = (dialRadius * 0.18f).coerceIn(15f * density, 22f * density),
                 center = pos
             )
         } else if (isZoneActive) {
             drawCircle(
                 color = palette.hourZoneHighlight.copy(alpha = 0.22f),
-                radius = 17f * density,
+                radius = (dialRadius * 0.14f).coerceIn(12f * density, 17f * density),
                 center = pos
             )
         }
 
         paint.color = palette.numeralInk.toArgb()
-        paint.textSize = if (isPulsing) baseSize * 1.24f else baseSize
+        paint.textSize = if (isPulsing) baseSize * 1.22f else baseSize
         val yOffset = -(paint.descent() + paint.ascent()) / 2f
 
         drawContext.canvas.nativeCanvas.drawText(
@@ -676,39 +783,52 @@ private fun DrawScope.drawHourArrowHand(
     center: Offset,
     angleDeg: Float,
     length: Float,
+    dialRadius: Float,
     color: Color,
-    dialSurface: Color
+    dialSurface: Color,
+    highlightGlow: Boolean,
+    arrowPath: Path
 ) {
     rotate(degrees = angleDeg, pivot = center) {
-        val shaftWidth = 11.5f * density
+        val shaftWidth = (dialRadius * 0.095f).coerceIn(8f * density, 11.5f * density)
+        val headHalfWidth = (dialRadius * 0.10f).coerceIn(8.5f * density, 12f * density)
         val shaftTop = center.y - length * 0.78f
-        // Chunky rounded shaft
+
+        if (highlightGlow) {
+            drawLine(
+                color = color.copy(alpha = 0.28f),
+                start = Offset(center.x, center.y + 8f * density),
+                end = Offset(center.x, center.y - length - 3f * density),
+                strokeWidth = shaftWidth * 2.1f,
+                cap = StrokeCap.Round
+            )
+        }
+
         drawLine(
             color = color,
-            start = Offset(center.x, center.y + 10f * density),
+            start = Offset(center.x, center.y + 9f * density),
             end = Offset(center.x, shaftTop),
             strokeWidth = shaftWidth,
             cap = StrokeCap.Round
         )
-        // Unmistakable rounded Arrowhead (colorblind-safe shape cue!)
-        val arrowHead = Path().apply {
-            moveTo(center.x, center.y - length - 4f * density)
-            lineTo(center.x + 12f * density, shaftTop + 5f * density)
-            lineTo(center.x - 12f * density, shaftTop + 5f * density)
-            close()
-        }
-        drawPath(arrowHead, color = color)
+
+        arrowPath.reset()
+        arrowPath.moveTo(center.x, center.y - length - 4f * density)
+        arrowPath.lineTo(center.x + headHalfWidth, shaftTop + 5f * density)
+        arrowPath.lineTo(center.x - headHalfWidth, shaftTop + 5f * density)
+        arrowPath.close()
+
+        drawPath(arrowPath, color = color)
         drawPath(
-            arrowHead,
+            arrowPath,
             color = color,
-            style = Stroke(width = 3f * density, join = StrokeJoin.Round)
+            style = Stroke(width = 2.6f * density, join = StrokeJoin.Round)
         )
-        // Subtle inner light groove for tactile wood/toy feel
         drawLine(
             color = dialSurface.copy(alpha = 0.35f),
-            start = Offset(center.x, center.y - 12f * density),
+            start = Offset(center.x, center.y - 10f * density),
             end = Offset(center.x, shaftTop + 4f * density),
-            strokeWidth = 2.6f * density,
+            strokeWidth = (shaftWidth * 0.22f).coerceAtLeast(2f * density),
             cap = StrokeCap.Round
         )
     }
@@ -718,64 +838,67 @@ private fun DrawScope.drawMinuteStarHand(
     center: Offset,
     angleDeg: Float,
     length: Float,
+    dialRadius: Float,
     color: Color,
-    dialSurface: Color
+    dialSurface: Color,
+    starPath: Path
 ) {
     rotate(degrees = angleDeg, pivot = center) {
         val tipY = center.y - length
-        // Long sleek minute shaft
+        val shaftWidth = (dialRadius * 0.055f).coerceIn(4.8f * density, 6.5f * density)
+        val starOuter = (dialRadius * 0.09f).coerceIn(8f * density, 11f * density)
         drawLine(
             color = color,
-            start = Offset(center.x, center.y + 14f * density),
+            start = Offset(center.x, center.y + 12f * density),
             end = Offset(center.x, tipY),
-            strokeWidth = 6.5f * density,
+            strokeWidth = shaftWidth,
             cap = StrokeCap.Round
         )
-        // Crisp 5-point Star icon near tip (colorblind-safe dual shape coding!)
         drawFivePointStar(
             center = Offset(center.x, tipY - 2f * density),
-            outerRadius = 11f * density,
-            innerRadius = 4.8f * density,
+            outerRadius = starOuter,
+            innerRadius = starOuter * 0.44f,
             fillColor = color,
-            innerDotColor = dialSurface
+            innerDotColor = dialSurface,
+            starPath = starPath
         )
     }
 }
 
 private fun DrawScope.drawOuterGrabPuck(
     center: Offset,
+    baseRadius: Float,
     color: Color,
     isStar: Boolean,
-    isActiveDrag: Boolean
+    isActiveDrag: Boolean,
+    starPath: Path
 ) {
-    val visualRadius = (if (isActiveDrag) 22f else 19f) * density
-    // Glowing outer halo
+    val visualRadius = if (isActiveDrag) baseRadius + 3f * density else baseRadius
     drawCircle(
         color = color.copy(alpha = if (isActiveDrag) 0.34f else 0.22f),
         radius = visualRadius + 6f * density,
         center = center
     )
-    // Solid tactile grab puck
     drawCircle(color = color, radius = visualRadius, center = center)
     drawCircle(
         color = Color.White.copy(alpha = 0.92f),
         radius = visualRadius,
         center = center,
-        style = Stroke(width = 2.8f * density)
+        style = Stroke(width = 2.6f * density)
     )
 
     if (isStar) {
         drawFivePointStar(
             center = center,
-            outerRadius = 9.5f * density,
-            innerRadius = 4.2f * density,
+            outerRadius = visualRadius * 0.50f,
+            innerRadius = visualRadius * 0.22f,
             fillColor = Color.White,
-            innerDotColor = color
+            innerDotColor = color,
+            starPath = starPath
         )
     } else {
-        // Bold touch-grip concentric dot + arrow emblem for Stage 1 Hour Puck
-        drawCircle(color = Color.White, radius = 6.5f * density, center = center)
-        drawCircle(color = color, radius = 2.8f * density, center = center)
+        drawCircle(color = Color.White, radius = visualRadius * 0.34f, center = center)
+        drawCircle(color = color, radius = visualRadius * 0.15f, center = center)
     }
 }
 
@@ -784,18 +907,19 @@ private fun DrawScope.drawFivePointStar(
     outerRadius: Float,
     innerRadius: Float,
     fillColor: Color,
-    innerDotColor: Color
+    innerDotColor: Color,
+    starPath: Path
 ) {
-    val path = Path()
+    starPath.reset()
     for (i in 0 until 10) {
         val r = if (i % 2 == 0) outerRadius else innerRadius
-        val angle = Math.toRadians((-90.0 + i * 36.0))
+        val angle = Math.toRadians(-90.0 + i * 36.0)
         val x = center.x + cos(angle).toFloat() * r
         val y = center.y + sin(angle).toFloat() * r
-        if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
+        if (i == 0) starPath.moveTo(x, y) else starPath.lineTo(x, y)
     }
-    path.close()
-    drawPath(path, color = fillColor)
+    starPath.close()
+    drawPath(starPath, color = fillColor)
     drawCircle(color = innerDotColor, radius = innerRadius * 0.42f, center = center)
 }
 
@@ -813,7 +937,7 @@ private fun angleDegreesFromTop(cx: Float, cy: Float, pos: Offset): Float {
     return (degFromRight + 90f + 360f) % 360f
 }
 
-private fun findTappedNumeral(
+internal fun findTappedNumeral(
     touch: Offset,
     cx: Float,
     cy: Float,

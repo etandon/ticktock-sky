@@ -1,5 +1,6 @@
 package com.ticktocksky.app.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,27 +21,26 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ticktocksky.app.model.ChimePack
 import com.ticktocksky.app.model.ClockTheme
 import com.ticktocksky.app.model.PipHat
+import com.ticktocksky.app.ui.icons.AppIcons
 import com.ticktocksky.app.ui.theme.ClockPalettes
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -49,13 +50,16 @@ fun ToyboxSheet(
     selectedHat: PipHat,
     selectedTheme: ClockTheme,
     selectedChimePack: ChimePack,
+    lockedItemNotice: String?,
     onSelectHat: (PipHat) -> Unit,
     onSelectTheme: (ClockTheme) -> Unit,
     onSelectChimePack: (ChimePack) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = sheetState,
         containerColor = Color(0xFFFFFDF6)
     ) {
         Column(
@@ -70,7 +74,7 @@ fun ToyboxSheet(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Pip's Hat & Clocksmith Box",
                         style = MaterialTheme.typography.titleLarge,
@@ -82,6 +86,7 @@ fun ToyboxSheet(
                         color = Color(0xFF4A5A75)
                     )
                 }
+                Spacer(Modifier.width(10.dp))
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = Color(0xFFFFF0C2)
@@ -91,9 +96,9 @@ fun ToyboxSheet(
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Star,
+                            imageVector = AppIcons.Star,
                             contentDescription = "Stars",
-                            tint = Color(0xFFD98A00),
+                            tint = Color(0xFFC47A00),
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(4.dp))
@@ -101,6 +106,25 @@ fun ToyboxSheet(
                             text = "$totalStars",
                             style = MaterialTheme.typography.titleMedium,
                             color = Color(0xFF5A3700)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(visible = lockedItemNotice != null) {
+                lockedItemNotice?.let { notice ->
+                    Surface(
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color(0xFFFFF3D9),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                    ) {
+                        Text(
+                            text = "⭐ $notice",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = Color(0xFF4A2E00),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
                         )
                     }
                 }
@@ -129,7 +153,7 @@ fun ToyboxSheet(
                         unlocked = unlocked,
                         selected = selected,
                         starsRequired = hat.starsRequired,
-                        onClick = { if (unlocked) onSelectHat(hat) }
+                        onClick = { onSelectHat(hat) }
                     )
                 }
             }
@@ -161,7 +185,7 @@ fun ToyboxSheet(
                         unlocked = unlocked,
                         selected = selected,
                         starsRequired = theme.starsRequired,
-                        onClick = { if (unlocked) onSelectTheme(theme) }
+                        onClick = { onSelectTheme(theme) }
                     )
                 }
             }
@@ -190,7 +214,7 @@ fun ToyboxSheet(
                         selected = selected,
                         starsRequired = pack.starsRequired,
                         showMusicIcon = true,
-                        onClick = { if (unlocked) onSelectChimePack(pack) }
+                        onClick = { onSelectChimePack(pack) }
                     )
                 }
             }
@@ -211,17 +235,26 @@ private fun ToyboxPillCard(
     val bg = when {
         selected -> Color(0xFFD2F3F7)
         unlocked -> Color(0xFFF5EFE4)
-        else -> Color(0xFFEDEAE4)
+        else -> Color(ClockPalettes.TOYBOX_LOCKED_BG_ARGB)
     }
-    val borderColor = if (selected) Color(0xFF0A6C7A) else Color(0xFFD9D2C5)
+    val lockedInk = Color(ClockPalettes.TOYBOX_LOCKED_INK_ARGB)
+    val borderColor = if (selected) Color(0xFF0A6C7A) else Color(0xFFD0C7B7)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .border(width = if (selected) 2.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
-            .clickable(enabled = unlocked, onClick = onClick)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = when {
+                    selected -> "$title, selected"
+                    unlocked -> "$title, unlocked"
+                    else -> "$title, locked, requires $starsRequired stars"
+                }
+            }
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         if (badgeEmoji != null) {
@@ -229,9 +262,9 @@ private fun ToyboxPillCard(
             Spacer(Modifier.width(6.dp))
         } else if (showMusicIcon) {
             Icon(
-                imageVector = Icons.Rounded.MusicNote,
+                imageVector = AppIcons.MusicNote,
                 contentDescription = null,
-                tint = if (unlocked) Color(0xFF0A6C7A) else Color(0xFF8C8C8C),
+                tint = if (unlocked) Color(0xFF0A6C7A) else lockedInk,
                 modifier = Modifier.size(18.dp)
             )
             Spacer(Modifier.width(6.dp))
@@ -240,29 +273,29 @@ private fun ToyboxPillCard(
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
-            color = if (unlocked) Color(0xFF1C2A44) else Color(0xFF7B828E)
+            color = if (unlocked) Color(0xFF1C2A44) else lockedInk
         )
 
         Spacer(Modifier.width(8.dp))
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.CheckCircle,
+                imageVector = AppIcons.CheckCircle,
                 contentDescription = "Selected",
                 tint = Color(0xFF0A6C7A),
                 modifier = Modifier.size(18.dp)
             )
         } else if (!unlocked) {
             Icon(
-                imageVector = Icons.Rounded.Lock,
+                imageVector = AppIcons.Lock,
                 contentDescription = "Locked",
-                tint = Color(0xFF8C8C8C),
+                tint = lockedInk,
                 modifier = Modifier.size(14.dp)
             )
             Spacer(Modifier.width(3.dp))
             Text(
                 text = "★$starsRequired",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF7B828E)
+                color = lockedInk
             )
         }
     }
@@ -283,20 +316,28 @@ private fun ThemeSwatchCard(
     val bg = when {
         selected -> Color(0xFFD2F3F7)
         unlocked -> Color(0xFFF5EFE4)
-        else -> Color(0xFFEDEAE4)
+        else -> Color(ClockPalettes.TOYBOX_LOCKED_BG_ARGB)
     }
-    val borderColor = if (selected) Color(0xFF0A6C7A) else Color(0xFFD9D2C5)
+    val lockedInk = Color(ClockPalettes.TOYBOX_LOCKED_INK_ARGB)
+    val borderColor = if (selected) Color(0xFF0A6C7A) else Color(0xFFD0C7B7)
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(bg)
             .border(width = if (selected) 2.5.dp else 1.dp, color = borderColor, shape = RoundedCornerShape(18.dp))
-            .clickable(enabled = unlocked, onClick = onClick)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = when {
+                    selected -> "$title clock theme, selected"
+                    unlocked -> "$title clock theme, unlocked"
+                    else -> "$title clock theme, locked, requires $starsRequired stars"
+                }
+            }
             .padding(horizontal = 12.dp, vertical = 10.dp)
     ) {
-        // Mini preview swatch of bezel + dial + dual hands
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -316,21 +357,28 @@ private fun ThemeSwatchCard(
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
-            color = if (unlocked) Color(0xFF1C2A44) else Color(0xFF7B828E)
+            color = if (unlocked) Color(0xFF1C2A44) else lockedInk
         )
         Spacer(Modifier.width(6.dp))
         if (selected) {
             Icon(
-                imageVector = Icons.Rounded.CheckCircle,
+                imageVector = AppIcons.CheckCircle,
                 contentDescription = "Selected",
                 tint = Color(0xFF0A6C7A),
                 modifier = Modifier.size(18.dp)
             )
         } else if (!unlocked) {
+            Icon(
+                imageVector = AppIcons.Lock,
+                contentDescription = "Locked",
+                tint = lockedInk,
+                modifier = Modifier.size(14.dp)
+            )
+            Spacer(Modifier.width(3.dp))
             Text(
-                text = "🔒 ★$starsRequired",
+                text = "★$starsRequired",
                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                color = Color(0xFF7B828E)
+                color = lockedInk
             )
         }
     }

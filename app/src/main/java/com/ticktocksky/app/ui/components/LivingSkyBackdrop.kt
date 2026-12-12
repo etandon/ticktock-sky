@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -57,6 +58,9 @@ fun LivingSkyBackdrop(
     val skyColors = computeSkyColors(hourFloat)
     val nightStrength = computeNightStrength(hourFloat)
     val daylightStrength = 1f - nightStrength
+    val backHillPath = remember { Path() }
+    val frontHillPath = remember { Path() }
+    val cloudPath = remember { Path() }
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -166,37 +170,37 @@ fun LivingSkyBackdrop(
         drawFluffyCloud(
             center = Offset(((w * 0.18f + driftPhase * w * 1.25f) % (w * 1.25f)) - w * 0.12f, h * 0.16f),
             scale = density * 0.95f,
-            color = cloudColor
+            color = cloudColor,
+            path = cloudPath
         )
         drawFluffyCloud(
             center = Offset(((w * 0.72f + driftPhase * w * 1.15f) % (w * 1.25f)) - w * 0.12f, h * 0.23f),
             scale = density * 0.75f,
-            color = cloudColor.copy(alpha = cloudColor.alpha * 0.82f)
+            color = cloudColor.copy(alpha = cloudColor.alpha * 0.82f),
+            path = cloudPath
         )
 
         // 6. Rolling Storybook Meadow Hills at bottom
         val backHillColor = lerp(Color(0xFF19363A), Color(0xFF68B66E), daylightStrength)
         val frontHillColor = lerp(Color(0xFF12292E), Color(0xFF4CA157), daylightStrength)
 
-        val backHill = Path().apply {
-            moveTo(0f, h * 0.84f)
-            quadraticTo(w * 0.28f, h * 0.76f, w * 0.56f, h * 0.83f)
-            quadraticTo(w * 0.82f, h * 0.89f, w, h * 0.80f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(backHill, color = backHillColor)
+        backHillPath.reset()
+        backHillPath.moveTo(0f, h * 0.84f)
+        backHillPath.quadraticTo(w * 0.28f, h * 0.76f, w * 0.56f, h * 0.83f)
+        backHillPath.quadraticTo(w * 0.82f, h * 0.89f, w, h * 0.80f)
+        backHillPath.lineTo(w, h)
+        backHillPath.lineTo(0f, h)
+        backHillPath.close()
+        drawPath(backHillPath, color = backHillColor)
 
-        val frontHill = Path().apply {
-            moveTo(0f, h * 0.89f)
-            quadraticTo(w * 0.35f, h * 0.83f, w * 0.68f, h * 0.90f)
-            quadraticTo(w * 0.88f, h * 0.94f, w, h * 0.87f)
-            lineTo(w, h)
-            lineTo(0f, h)
-            close()
-        }
-        drawPath(frontHill, color = frontHillColor)
+        frontHillPath.reset()
+        frontHillPath.moveTo(0f, h * 0.89f)
+        frontHillPath.quadraticTo(w * 0.35f, h * 0.83f, w * 0.68f, h * 0.90f)
+        frontHillPath.quadraticTo(w * 0.88f, h * 0.94f, w, h * 0.87f)
+        frontHillPath.lineTo(w, h)
+        frontHillPath.lineTo(0f, h)
+        frontHillPath.close()
+        drawPath(frontHillPath, color = frontHillColor)
 
         // 7. Gentle Floating Golden Fireflies at Dusk & Night
         if (nightStrength > 0.25f) {
@@ -223,36 +227,35 @@ fun LivingSkyBackdrop(
 private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFluffyCloud(
     center: Offset,
     scale: Float,
-    color: Color
+    color: Color,
+    path: Path
 ) {
-    // Single continuous storybook cloud silhouette (no overlapping internal alpha seams!)
     val x = center.x
     val y = center.y
-    val cloudPath = Path().apply {
-        moveTo(x - 30f * scale, y + 16f * scale)
-        cubicTo(
-            x - 42f * scale, y + 16f * scale,
-            x - 44f * scale, y - 4f * scale,
-            x - 26f * scale, y - 6f * scale
-        )
-        cubicTo(
-            x - 24f * scale, y - 24f * scale,
-            x + 4f * scale, y - 28f * scale,
-            x + 12f * scale, y - 10f * scale
-        )
-        cubicTo(
-            x + 28f * scale, y - 14f * scale,
-            x + 42f * scale, y - 1f * scale,
-            x + 34f * scale, y + 12f * scale
-        )
-        cubicTo(
-            x + 32f * scale, y + 16f * scale,
-            x + 24f * scale, y + 16f * scale,
-            x + 18f * scale, y + 16f * scale
-        )
-        close()
-    }
-    drawPath(cloudPath, color = color)
+    path.reset()
+    path.moveTo(x - 30f * scale, y + 16f * scale)
+    path.cubicTo(
+        x - 42f * scale, y + 16f * scale,
+        x - 44f * scale, y - 4f * scale,
+        x - 26f * scale, y - 6f * scale
+    )
+    path.cubicTo(
+        x - 24f * scale, y - 24f * scale,
+        x + 4f * scale, y - 28f * scale,
+        x + 12f * scale, y - 10f * scale
+    )
+    path.cubicTo(
+        x + 28f * scale, y - 14f * scale,
+        x + 42f * scale, y - 1f * scale,
+        x + 34f * scale, y + 12f * scale
+    )
+    path.cubicTo(
+        x + 32f * scale, y + 16f * scale,
+        x + 24f * scale, y + 16f * scale,
+        x + 18f * scale, y + 16f * scale
+    )
+    path.close()
+    drawPath(path, color = color)
 }
 
 private data class SkyColors(

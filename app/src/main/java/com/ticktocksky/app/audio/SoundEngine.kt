@@ -5,33 +5,24 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import android.speech.tts.TextToSpeech
+import com.ticktocksky.app.domain.SoundPort
 import com.ticktocksky.app.model.ChimePack
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
 
 /**
- * Zero-asset synthesized sound & offline Android TextToSpeech engine.
- * Synthesizes warm marimba/cuckoo/celesta/kalimba notes, soft wooden ticks,
- * owl celebration chimes, and gentle coaching tones without any external audio files.
+ * Pure-Kotlin PCM synthesizer extracted for off-main caching and fast JVM unit testing.
  */
-class SoundEngine(context: Context) {
+object PcmSynthesizer {
+    const val SAMPLE_RATE = 22050
 
-    private val audioExecutor = Executors.newSingleThreadExecutor()
-    private var tts: TextToSpeech? = null
-    @Volatile
-    private var ttsReady = false
-    @Volatile
-    var voiceEnabled: Boolean = true
-    @Volatile
-    var soundEffectsEnabled: Boolean = true
-    @Volatile
-    var chimePack: ChimePack = ChimePack.MARIMBA
-
-    // Cozy 12-note musical scale spanning C4..G5 so tapping 1..12 feels like a real marimba!
-    private val clockScaleHz = doubleArrayOf(
+    val clockScaleHz = doubleArrayOf(
         261.63, // 1: C4
         293.66, // 2: D4
         329.63, // 3: E4
@@ -46,135 +37,47 @@ class SoundEngine(context: Context) {
         783.99  // 12: G5
     )
 
-    init {
-        runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val result = tts?.setLanguage(Locale.US)
-                    tts?.setSpeechRate(0.92f)
-                    tts?.setPitch(1.08f)
-                    ttsReady = result != TextToSpeech.LANG_MISSING_DATA &&
-                        result != TextToSpeech.LANG_NOT_SUPPORTED
-                }
-            }
-        }
-    }
-
-    fun speak(text: String) {
-        if (!voiceEnabled || !ttsReady || text.isBlank()) return
-        runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tts_${System.nanoTime()}")
-        }
-    }
-
-    fun stopSpeaking() {
-        runCatching { tts?.stop() }
-    }
-
-    /**
-     * Soft wooden mechanical click played on magnetic snap detents during hand dragging.
-     */
-    fun playWoodenTick(accent: Boolean = false) {
-        if (!soundEffectsEnabled) return
+    fun woodenTick(accent: Boolean): ShortArray {
         val freq = if (accent) 920.0 else 680.0
-        val durationMs = if (accent) 34 else 24
-        val pcm = synthesizePercussiveWood(freq, durationMs, amplitude = if (accent) 0.38 else 0.25)
-        playPcmAsync(pcm)
+        val durationMs = if (accent) 32 else 22
+        return synthesizePercussiveWood(freq, durationMs, amplitude = if (accent) 0.38 else 0.25)
     }
 
-    /**
-     * Musical marimba/celesta/kalimba/cuckoo tone when a child taps a numeral (1..12).
-     */
-    fun playNumberChime(hourNumber: Int) {
-        if (!soundEffectsEnabled) return
+    fun numberChime(pack: ChimePack, hourNumber: Int): ShortArray {
         val idx = (hourNumber - 1).coerceIn(0, 11)
         val freq = clockScaleHz[idx]
-        val pcm = when (chimePack) {
-            ChimePack.MARIMBA -> synthesizeMarimba(freq, 220, 0.42)
-            ChimePack.CELESTA -> synthesizeCelesta(freq * 1.5, 280, 0.34)
-            ChimePack.KALIMBA -> synthesizeKalimba(freq, 240, 0.40)
-            ChimePack.CUCKOO -> synthesizeCuckooTwoTone(freq, 260, 0.38)
+        return when (pack) {
+            ChimePack.MARIMBA -> synthesizeMarimba(freq, 210, 0.42)
+            ChimePack.CELESTA -> synthesizeCelesta(freq * 1.5, 260, 0.34)
+            ChimePack.KALIMBA -> synthesizeKalimba(freq, 230, 0.40)
+            ChimePack.CUCKOO -> synthesizeCuckooTwoTone(freq, 250, 0.38)
         }
-        playPcmAsync(pcm)
     }
 
-    /**
-     * Cute owl "hoo-hoo" + ascending celebratory arpeggio on quest mastery!
-     */
-    fun playCelebration() {
-        if (!soundEffectsEnabled) return
-        val notes = listOf(523.25 to 110, 659.25 to 110, 783.99 to 120, 1046.50 to 260)
+    fun celebration(pack: ChimePack): ShortArray {
+        val notes = listOf(523.25 to 105, 659.25 to 105, 783.99 to 115, 1046.50 to 240)
         val chunks = notes.map { (f, ms) ->
-            when (chimePack) {
+            when (pack) {
                 ChimePack.CELESTA -> synthesizeCelesta(f, ms, 0.36)
-                ChimePack.CUCKOO -> synthesizeCuckooTwoTone(f * 0.75, ms + 30, 0.36)
+                ChimePack.CUCKOO -> synthesizeCuckooTwoTone(f * 0.75, ms + 25, 0.36)
                 ChimePack.KALIMBA -> synthesizeKalimba(f, ms, 0.38)
                 ChimePack.MARIMBA -> synthesizeMarimba(f, ms, 0.40)
             }
         }
-        playPcmAsync(concatPcm(chunks))
+        return concatPcm(chunks)
     }
 
-    /**
-     * Warm, non-punishing soft wooden nudge tone on Control-of-Error retry.
-     */
-    fun playGentleNudge() {
-        if (!soundEffectsEnabled) return
-        val a = synthesizeMarimba(392.0, 110, 0.28)
-        val b = synthesizeMarimba(349.23, 150, 0.24)
-        playPcmAsync(concatPcm(listOf(a, b)))
+    fun gentleNudge(): ShortArray {
+        val a = synthesizeMarimba(392.0, 105, 0.28)
+        val b = synthesizeMarimba(349.23, 145, 0.24)
+        return concatPcm(listOf(a, b))
     }
 
-    /**
-     * Playful "hoo-hoo!" when tapping Pip the Owl.
-     */
-    fun playOwlHoot() {
-        if (!soundEffectsEnabled) return
-        val hoot1 = synthesizeSoftFlute(660.0, 110, 0.32)
+    fun owlHoot(): ShortArray {
+        val hoot1 = synthesizeSoftFlute(660.0, 105, 0.32)
         val gap = ShortArray((SAMPLE_RATE * 0.045).toInt())
-        val hoot2 = synthesizeSoftFlute(520.0, 180, 0.34)
-        playPcmAsync(concatPcm(listOf(hoot1, gap, hoot2)))
-    }
-
-    private fun playPcmAsync(samples: ShortArray) {
-        audioExecutor.execute {
-            var track: AudioTrack? = null
-            runCatching {
-                val byteCount = samples.size * 2
-                val minBuf = AudioTrack.getMinBufferSize(
-                    SAMPLE_RATE,
-                    AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                )
-                val bufferSize = maxOf(byteCount, minBuf)
-                track = AudioTrack.Builder()
-                    .setAudioAttributes(
-                        AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_GAME)
-                            .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                            .build()
-                    )
-                    .setAudioFormat(
-                        AudioFormat.Builder()
-                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                            .setSampleRate(SAMPLE_RATE)
-                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                            .build()
-                    )
-                    .setBufferSizeInBytes(bufferSize)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-
-                track?.write(samples, 0, samples.size)
-                track?.play()
-                val sleepMs = (samples.size * 1000L / SAMPLE_RATE) + 35L
-                Thread.sleep(sleepMs)
-            }
-            runCatching {
-                track?.stop()
-                track?.release()
-            }
-        }
+        val hoot2 = synthesizeSoftFlute(520.0, 175, 0.34)
+        return concatPcm(listOf(hoot1, gap, hoot2))
     }
 
     private fun synthesizePercussiveWood(freq: Double, durationMs: Int, amplitude: Double): ShortArray {
@@ -277,16 +180,304 @@ class SoundEngine(context: Context) {
         }
         return result
     }
+}
 
-    fun release() {
+/**
+ * Coalescing, off-main-thread sound & offline Android TextToSpeech engine.
+ *
+ * Sprint 1 F-A1 hardening:
+ * - Zero PCM synthesis on Main thread (lazy background cache).
+ * - Single-slot coalescing pending request + single reusable MODE_STREAM AudioTrack so rapid
+ *   60fps Stage 5 spins NEVER queue 50 delayed clicks or exhaust AudioFlinger tracks.
+ * - Re-checks soundEffectsEnabled & released state before playback; guarded against post-release crashes.
+ * - TTS locale fallback (Locale.US -> Locale.getDefault() -> Locale.ENGLISH) + cold-start speech queue.
+ */
+class SoundEngine(context: Context) : SoundPort {
+
+    private val audioExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "ticktock-audio").apply { isDaemon = true }
+    }
+    private val pcmCache = ConcurrentHashMap<String, ShortArray>()
+    private val pendingSound = AtomicReference<SoundRequest?>(null)
+    private val drainScheduled = AtomicBoolean(false)
+    private val released = AtomicBoolean(false)
+
+    @Volatile
+    private var streamTrack: AudioTrack? = null
+
+    private var tts: TextToSpeech? = null
+    @Volatile
+    private var ttsReady = false
+    @Volatile
+    private var pendingSpeech: String? = null
+
+    override val isTtsAvailable: Boolean
+        get() = ttsReady
+
+    @Volatile
+    override var voiceEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) {
+                pendingSpeech = null
+                stopSpeaking()
+            }
+        }
+
+    @Volatile
+    override var soundEffectsEnabled: Boolean = true
+        set(value) {
+            field = value
+            if (!value) {
+                pendingSound.set(null)
+                runCatching { streamTrack?.pause(); streamTrack?.flush() }
+            }
+        }
+
+    @Volatile
+    override var chimePack: ChimePack = ChimePack.MARIMBA
+
+    private data class SoundRequest(
+        val cacheKey: String,
+        val synthesizer: () -> ShortArray,
+        val interruptCurrent: Boolean
+    )
+
+    init {
+        // Warm core wooden ticks & nudge off main thread right at startup
+        runSafeAudioTask {
+            pcmCache.computeIfAbsent("tick_soft") { PcmSynthesizer.woodenTick(accent = false) }
+            pcmCache.computeIfAbsent("tick_accent") { PcmSynthesizer.woodenTick(accent = true) }
+            pcmCache.computeIfAbsent("nudge") { PcmSynthesizer.gentleNudge() }
+            pcmCache.computeIfAbsent("hoot") { PcmSynthesizer.owlHoot() }
+        }
+
+        runCatching {
+            tts = TextToSpeech(context.applicationContext) { status ->
+                if (released.get()) return@TextToSpeech
+                if (status == TextToSpeech.SUCCESS) {
+                    val locales = listOf(Locale.US, Locale.getDefault(), Locale.ENGLISH).distinct()
+                    var languageOk = false
+                    for (locale in locales) {
+                        val res = tts?.setLanguage(locale)
+                        if (res != null &&
+                            res != TextToSpeech.LANG_MISSING_DATA &&
+                            res != TextToSpeech.LANG_NOT_SUPPORTED
+                        ) {
+                            languageOk = true
+                            break
+                        }
+                    }
+                    tts?.setSpeechRate(0.92f)
+                    tts?.setPitch(1.08f)
+                    ttsReady = languageOk
+                    if (languageOk) {
+                        val queued = pendingSpeech
+                        pendingSpeech = null
+                        if (!queued.isNullOrBlank() && voiceEnabled) {
+                            speakInternal(queued)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    override fun speak(text: String) {
+        if (released.get() || !voiceEnabled || text.isBlank()) return
+        if (!ttsReady) {
+            pendingSpeech = text
+            return
+        }
+        speakInternal(text)
+    }
+
+    private fun speakInternal(text: String) {
+        runCatching {
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tts_${System.nanoTime()}")
+        }
+    }
+
+    override fun stopSpeaking() {
+        pendingSpeech = null
+        if (released.get()) return
+        runCatching { tts?.stop() }
+    }
+
+    override fun playWoodenTick(accent: Boolean) {
+        if (released.get() || !soundEffectsEnabled) return
+        val key = if (accent) "tick_accent" else "tick_soft"
+        enqueueCoalesced(
+            SoundRequest(
+                cacheKey = key,
+                synthesizer = { PcmSynthesizer.woodenTick(accent) },
+                interruptCurrent = false
+            )
+        )
+    }
+
+    override fun playNumberChime(hourNumber: Int) {
+        if (released.get() || !soundEffectsEnabled) return
+        val pack = chimePack
+        val clamped = hourNumber.coerceIn(1, 12)
+        enqueueCoalesced(
+            SoundRequest(
+                cacheKey = "chime_${pack.id}_$clamped",
+                synthesizer = { PcmSynthesizer.numberChime(pack, clamped) },
+                interruptCurrent = true
+            )
+        )
+    }
+
+    override fun playCelebration() {
+        if (released.get() || !soundEffectsEnabled) return
+        val pack = chimePack
+        enqueueCoalesced(
+            SoundRequest(
+                cacheKey = "celebrate_${pack.id}",
+                synthesizer = { PcmSynthesizer.celebration(pack) },
+                interruptCurrent = true
+            )
+        )
+    }
+
+    override fun playGentleNudge() {
+        if (released.get() || !soundEffectsEnabled) return
+        enqueueCoalesced(
+            SoundRequest(
+                cacheKey = "nudge",
+                synthesizer = { PcmSynthesizer.gentleNudge() },
+                interruptCurrent = true
+            )
+        )
+    }
+
+    override fun playOwlHoot() {
+        if (released.get() || !soundEffectsEnabled) return
+        enqueueCoalesced(
+            SoundRequest(
+                cacheKey = "hoot",
+                synthesizer = { PcmSynthesizer.owlHoot() },
+                interruptCurrent = true
+            )
+        )
+    }
+
+    private fun enqueueCoalesced(request: SoundRequest) {
+        if (released.get() || !soundEffectsEnabled) return
+        // Single-slot overwrite guarantees zero unbounded backlog during fast drags!
+        pendingSound.set(request)
+        if (drainScheduled.compareAndSet(false, true)) {
+            runSafeAudioTask { drainLoop() }
+        }
+    }
+
+    private fun drainLoop() {
+        try {
+            while (!released.get()) {
+                val next = pendingSound.getAndSet(null) ?: break
+                if (!soundEffectsEnabled || released.get()) break
+                val samples = pcmCache.computeIfAbsent(next.cacheKey) { next.synthesizer() }
+                if (!soundEffectsEnabled || released.get()) break
+                writeToStreamTrack(samples, interruptCurrent = next.interruptCurrent)
+            }
+        } finally {
+            drainScheduled.set(false)
+            // Re-check race if a request arrived just as we exited
+            if (pendingSound.get() != null && !released.get() && soundEffectsEnabled) {
+                if (drainScheduled.compareAndSet(false, true)) {
+                    runSafeAudioTask { drainLoop() }
+                }
+            }
+        }
+    }
+
+    private fun writeToStreamTrack(samples: ShortArray, interruptCurrent: Boolean) {
+        runCatching {
+            val track = getOrCreateStreamTrack() ?: return
+            if (interruptCurrent) {
+                track.pause()
+                track.flush()
+            }
+            if (track.playState != AudioTrack.PLAYSTATE_PLAYING) {
+                track.play()
+            }
+            // Write in small chunks so mute or newer coalesced ticks take effect promptly
+            val chunkSize = 1024
+            var offset = 0
+            while (offset < samples.size && !released.get() && soundEffectsEnabled) {
+                if (pendingSound.get()?.interruptCurrent == true) {
+                    track.pause()
+                    track.flush()
+                    break
+                }
+                val count = minOf(chunkSize, samples.size - offset)
+                track.write(samples, offset, count, AudioTrack.WRITE_BLOCKING)
+                offset += count
+            }
+        }
+    }
+
+    private fun getOrCreateStreamTrack(): AudioTrack? {
+        val existing = streamTrack
+        if (existing != null && existing.state == AudioTrack.STATE_INITIALIZED) {
+            return existing
+        }
+        val minBuf = AudioTrack.getMinBufferSize(
+            PcmSynthesizer.SAMPLE_RATE,
+            AudioFormat.CHANNEL_OUT_MONO,
+            AudioFormat.ENCODING_PCM_16BIT
+        ).coerceAtLeast(2048)
+
+        val created = AudioTrack.Builder()
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build()
+            )
+            .setAudioFormat(
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(PcmSynthesizer.SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                    .build()
+            )
+            .setBufferSizeInBytes(minBuf * 2)
+            .setTransferMode(AudioTrack.MODE_STREAM)
+            .build()
+
+        streamTrack = created
+        return created
+    }
+
+    private fun runSafeAudioTask(block: () -> Unit) {
+        if (released.get()) return
+        runCatching {
+            audioExecutor.execute {
+                if (!released.get()) {
+                    runCatching(block)
+                }
+            }
+        }
+    }
+
+    override fun release() {
+        if (!released.compareAndSet(false, true)) return
+        pendingSound.set(null)
+        pendingSpeech = null
         runCatching {
             tts?.stop()
             tts?.shutdown()
+            tts = null
         }
-        audioExecutor.shutdownNow()
-    }
-
-    companion object {
-        private const val SAMPLE_RATE = 22050
+        runCatching {
+            streamTrack?.pause()
+            streamTrack?.flush()
+            streamTrack?.stop()
+            streamTrack?.release()
+            streamTrack = null
+        }
+        runCatching { audioExecutor.shutdownNow() }
     }
 }
