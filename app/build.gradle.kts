@@ -32,8 +32,8 @@ android {
         applicationId = "com.ticktocksky.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 9
-        versionName = "2.2.14"
+        versionCode = 10
+        versionName = "2.2.15"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

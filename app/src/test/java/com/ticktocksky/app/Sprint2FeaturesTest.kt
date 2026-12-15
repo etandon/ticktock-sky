@@ -2,6 +2,7 @@ package com.ticktocksky.app
 
 import androidx.compose.ui.geometry.Offset
 import com.ticktocksky.app.domain.ClockTimeProvider
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
@@ -46,6 +47,7 @@ class Sprint2FeaturesTest {
     }
 
     private class SpySound : SoundPort {
+        override var pipVoice = PipVoice.ESHAN
         override var voiceEnabled = true
         override var soundEffectsEnabled = true
         override var chimePack = ChimePack.MARIMBA

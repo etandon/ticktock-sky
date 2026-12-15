@@ -11,6 +11,8 @@ import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.ClockTimeProvider
 import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.ParentInsightsSummary
+import com.ticktocksky.app.domain.PipSpeech
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
@@ -62,6 +64,7 @@ data class ClockUiState(
     val magicPeekEnabled: Boolean = true,
     val showDigitalBridge: Boolean = true,
     val use24HourFormat: Boolean = false,
+    val pipVoice: PipVoice = PipVoice.ESHAN,
     val voiceEnabled: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
     val stageLockedByParent: Boolean = false,
@@ -168,6 +171,7 @@ class ClockViewModel(
             magicPeekEnabled = settings.showMagicPeekDefault,
             showDigitalBridge = settings.showDigitalBridge,
             use24HourFormat = settings.use24HourFormat,
+            pipVoice = settings.pipVoice,
             voiceEnabled = settings.voiceEnabled,
             soundEffectsEnabled = settings.soundEffectsEnabled,
             stageLockedByParent = settings.stageLockedByParent,
@@ -208,6 +212,7 @@ class ClockViewModel(
     }
 
     private fun syncSoundEngineSettings(state: ClockUiState) {
+        soundPort.pipVoice = state.pipVoice
         soundPort.voiceEnabled = state.voiceEnabled
         soundPort.soundEffectsEnabled = state.soundEffectsEnabled
         soundPort.chimePack = state.selectedChimePack
@@ -239,6 +244,7 @@ class ClockViewModel(
                 showMagicPeekDefault = state.magicPeekEnabled,
                 showDigitalBridge = state.showDigitalBridge,
                 use24HourFormat = state.use24HourFormat,
+                pipVoice = state.pipVoice,
                 voiceEnabled = state.voiceEnabled,
                 soundEffectsEnabled = state.soundEffectsEnabled,
                 stageLockedByParent = state.stageLockedByParent
@@ -1000,6 +1006,14 @@ class ClockViewModel(
         persistFromUiAndSchema(_uiState.value)
     }
 
+    fun selectPipVoice(voice: PipVoice) {
+        if (_uiState.value.pipVoice == voice) return
+        soundPort.stopSpeaking()
+        _uiState.update { it.copy(pipVoice = voice) }
+        soundPort.pipVoice = voice
+        persistFromUiAndSchema(_uiState.value)
+    }
+
     fun setVoiceEnabled(enabled: Boolean) {
         _uiState.update { it.copy(voiceEnabled = enabled) }
         syncSoundEngineSettings(_uiState.value)
@@ -1100,8 +1114,8 @@ class ClockViewModel(
 
     fun previewVoice() {
         val state = _uiState.value
-        if (state.showParentCornerSheet && state.voiceEnabled && soundPort.isTtsAvailable) {
-            soundPort.speak("It's four fifteen. That's quarter past four.", SpeechKind.PROMPT)
+        if (state.showParentCornerSheet && state.voiceEnabled && soundPort.canPreviewVoice) {
+            soundPort.speak(PipSpeech.PREVIEW, SpeechKind.PROMPT)
         }
     }
 

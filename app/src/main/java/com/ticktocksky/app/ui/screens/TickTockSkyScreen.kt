@@ -400,6 +400,7 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
             ParentCornerSheet(
                 speechStatus = speechStatus,
                 onPreviewVoice = viewModel::previewVoice,
+                onSelectPipVoice = viewModel::selectPipVoice,
                 state = state,
                 onSelectStage = { viewModel.selectStageFromParent(it) },
                 onSetStageLocked = viewModel::setStageLockedByParent,

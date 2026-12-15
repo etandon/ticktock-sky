@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -53,6 +55,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ticktocksky.app.BuildConfig
 import com.ticktocksky.app.domain.CustomRoutine
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.RoutineManager
@@ -79,6 +82,7 @@ fun ParentCornerSheet(
     onSetUse24HourFormat: (Boolean) -> Unit,
     speechStatus: SpeechStatus,
     onPreviewVoice: () -> Unit,
+    onSelectPipVoice: (PipVoice) -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
     onSetSoundEffectsEnabled: (Boolean) -> Unit,
     onSwitchProfile: (String) -> Unit,
@@ -623,14 +627,47 @@ fun ParentCornerSheet(
                 subtitle = when (speechStatus) {
                     SpeechStatus.STARTING -> "Checking for an offline English voice…"
                     SpeechStatus.UNAVAILABLE -> "Pip’s voice is unavailable offline. You can still play."
-                    SpeechStatus.READY -> "Pip reads times, questions and hints aloud offline."
+                    SpeechStatus.RECORDINGS_ONLY, SpeechStatus.RECORDINGS_NO_PREVIEW ->
+                        "Pip plays recordings. Other lines need an offline English voice."
+                    SpeechStatus.READY -> "Pip uses your chosen recordings and the device voice for other lines."
                 },
                 checked = state.voiceEnabled,
                 onCheckedChange = onSetVoiceEnabled
             )
+            FlowRow(
+                modifier = Modifier.fillMaxWidth().selectableGroup().padding(vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PipVoice.entries.forEach { voice ->
+                    val selected = state.pipVoice == voice
+                    val shape = RoundedCornerShape(16.dp)
+                    val ink = Color(0xFF1C2A44)
+                    Box(
+                        modifier = Modifier
+                            .clip(shape)
+                            .background(if (selected) ink else Color.Transparent)
+                            .border(1.dp, if (selected) ink else Color(0xFF858995), shape)
+                            .selectable(
+                                selected = selected,
+                                role = Role.RadioButton,
+                                onClick = { onSelectPipVoice(voice) }
+                            )
+                            .heightIn(min = 48.dp)
+                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = voice.label,
+                            color = if (selected) Color.White else ink,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
             OutlinedButton(
                 onClick = onPreviewVoice,
-                enabled = state.voiceEnabled && speechStatus == SpeechStatus.READY,
+                enabled = state.voiceEnabled && speechStatus.canPreview,
                 modifier = Modifier.heightIn(min = 48.dp)
             ) {
                 Text("Try Pip’s voice")
@@ -715,7 +752,7 @@ fun ParentCornerSheet(
                         text = "Data Collection & Sharing: TickTock Sky does not collect, transmit, sell, or share any personal information, usage analytics, device identifiers, location data, photos, or audio recordings. The app requests zero network permissions and bundles zero third-party advertising or tracking SDKs.\n\n" +
                             "Local On-Device Storage: Child profile names (nicknames you enter), stars, unlocked hats, custom family routines, and audio settings are stored exclusively on this device in private app storage. Nothing ever leaves your device.\n\n" +
                             "Data Retention & Deletion: Local progress remains on this device until you tap \"Reset Stars & Progress\", delete a child profile, clear app data in Android Settings, or uninstall the app.\n\n" +
-                            "Voice Guide: Spoken time prompts use Android's on-device Text-to-Speech engine.\n\n" +
+                            "Pip plays saved recordings and uses Android’s offline voice for other lines.\n\n" +
                             "COPPA & GDPR-K Compliance: Built specifically for children ages 5–8 under Google Play Families standards with a 3-second Parent Gate protecting settings.",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color(0xFF2B3A55)

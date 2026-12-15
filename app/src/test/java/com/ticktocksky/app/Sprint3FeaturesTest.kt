@@ -2,6 +2,7 @@ package com.ticktocksky.app
 
 import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.ClockTimeProvider
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.QuestEngine
@@ -43,6 +44,7 @@ class Sprint3FeaturesTest {
     }
 
     private class NoopSound : SoundPort {
+        override var pipVoice = PipVoice.ESHAN
         override var voiceEnabled = true
         override var soundEffectsEnabled = true
         override var chimePack = ChimePack.MARIMBA

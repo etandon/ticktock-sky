@@ -3,11 +3,13 @@ package com.ticktocksky.app
 import com.ticktocksky.app.data.QuestRepository
 import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.PipSpeech
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.QuestEngine
 import com.ticktocksky.app.domain.RoutineManager
 import com.ticktocksky.app.domain.SpeechKind
 import com.ticktocksky.app.domain.SpeechMailbox
 import com.ticktocksky.app.domain.SpeechRequest
+import com.ticktocksky.app.domain.SpeechStatus
 import com.ticktocksky.app.domain.SpeechVoice
 import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.QuestType
@@ -23,6 +25,47 @@ class PipSpeechTest {
 
     private fun select(vararg options: SpeechVoice) =
         PipSpeech.selectVoice(options.toList(), Locale.UK, { null }, { it })
+
+    @Test fun recordingsUseTheExactUtf8RequestBeforeSpeechRendering() {
+        // Known SHA-256 values computed independently of the Android lookup.
+        val previewFile = "8579cdf8b7a864940e5263a8db10e64c68653cf98eade2c2b698d7ef24e08c32.mp3"
+        assertEquals("pip/eshan/$previewFile", PipSpeech.clipPath(PipSpeech.PREVIEW))
+        assertEquals("pip/jade/$previewFile", PipSpeech.clipPath(PipSpeech.PREVIEW, PipVoice.JADE))
+        assertEquals("pip/akshara/$previewFile", PipSpeech.clipPath(PipSpeech.PREVIEW, PipVoice.AKSHARA))
+        assertEquals("pip/darian/$previewFile", PipSpeech.clipPath(PipSpeech.PREVIEW, PipVoice.DARIAN))
+        val prompt = "Let’s try — 4!"
+        assertEquals(
+            "pip/eshan/5d685ef851c8add4b5406a6f9d23a20699364c3db0764a2bcdcbdb6bf2575bf9.mp3",
+            PipSpeech.clipPath(prompt)
+        )
+        assertNotEquals(PipSpeech.clipPath(prompt), PipSpeech.clipPath(PipSpeech.render(prompt)))
+    }
+
+    @Test fun previewAvailabilityIsSpecificToTheSelectedVoice() {
+        val clips = setOf(
+            PipSpeech.clipPath(PipSpeech.PREVIEW, PipVoice.JADE),
+            PipSpeech.clipPath("7 o'clock.", PipVoice.DARIAN)
+        )
+        assertEquals(SpeechStatus.RECORDINGS_ONLY, PipSpeech.status(clips, false, PipVoice.JADE))
+        assertEquals(SpeechStatus.RECORDINGS_NO_PREVIEW, PipSpeech.status(clips, false, PipVoice.DARIAN))
+        assertEquals(SpeechStatus.UNAVAILABLE, PipSpeech.status(clips, false, PipVoice.ESHAN))
+        assertEquals(SpeechStatus.READY, PipSpeech.status(clips, true, PipVoice.ESHAN))
+    }
+
+    @Test fun previewTracksAvailableSourcesDuringStartupAndWithPartialRecordings() {
+        val preview = setOf(PipSpeech.clipPath(PipSpeech.PREVIEW))
+        val partial = setOf(PipSpeech.clipPath("7 o'clock."))
+        assertEquals(SpeechStatus.STARTING, PipSpeech.status(null, false))
+        assertEquals(SpeechStatus.STARTING, PipSpeech.status(emptySet(), null))
+        assertEquals(SpeechStatus.UNAVAILABLE, PipSpeech.status(emptySet(), false))
+        assertEquals(SpeechStatus.READY, PipSpeech.status(emptySet(), true))
+        assertEquals(SpeechStatus.RECORDINGS_NO_PREVIEW, PipSpeech.status(partial, false))
+        assertFalse(PipSpeech.status(partial, false).canPreview)
+        assertTrue(PipSpeech.status(partial, true).canPreview)
+        assertTrue(PipSpeech.status(preview, null).canPreview)
+        assertEquals(SpeechStatus.RECORDINGS_ONLY, PipSpeech.status(preview, false))
+        assertTrue(PipSpeech.status(preview, false).canPreview)
+    }
 
     @Test fun qualityThenRegionThenLatencyThenStableName() {
         val high = uk.copy(quality = 400)

@@ -5,6 +5,7 @@ import com.ticktocksky.app.data.LegacyV1Snapshot
 import com.ticktocksky.app.data.ProgressJsonCodec
 import com.ticktocksky.app.domain.AppSettings
 import com.ticktocksky.app.domain.ChildProfile
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.model.ChimePack
 import com.ticktocksky.app.model.ClockTheme
@@ -67,6 +68,7 @@ class ProgressRepositoryTest {
         assertEquals(PipHat.ASTRONAUT, p1.selectedHat)
         assertEquals(ClockTheme.STARLIGHT, p1.selectedTheme)
         assertEquals(ChimePack.KALIMBA, p1.selectedChimePack)
+        assertEquals(PipVoice.ESHAN, loaded.settings.pipVoice)
         assertFalse(loaded.settings.showMagicPeekDefault)
         assertFalse(loaded.settings.showDigitalBridge)
         assertFalse(loaded.settings.soundEffectsEnabled)
@@ -129,6 +131,20 @@ class ProgressRepositoryTest {
         assertEquals("Maya", decoded.activeProfile().name)
         assertEquals(7, decoded.activeProfile().totalStars)
         assertFalse(decoded.settings.voiceEnabled)
+        assertEquals(PipVoice.ESHAN, decoded.settings.pipVoice)
+    }
+
+    @Test
+    fun voiceIdsRoundTripAndUnknownIdsPreserveOtherSettings() {
+        for (voice in PipVoice.entries) {
+            val schema = ProgressSchemaV2(settings = AppSettings(pipVoice = voice, voiceEnabled = false))
+            val saved = ProgressJsonCodec.encode(schema)
+            assertEquals(schema.settings, ProgressJsonCodec.decode(saved).settings)
+        }
+        val unknown = """{"schemaVersion":2,"settings":{"pipVoice":"future","voiceEnabled":false}}"""
+        val settings = ProgressJsonCodec.decode(unknown).settings
+        assertEquals(PipVoice.ESHAN, settings.pipVoice)
+        assertFalse(settings.voiceEnabled)
     }
 
     @Test
@@ -147,6 +163,7 @@ class ProgressRepositoryTest {
                 )
             ),
             settings = AppSettings(
+                pipVoice = PipVoice.JADE,
                 voiceEnabled = false,
                 soundEffectsEnabled = false,
                 showDigitalBridge = false,
@@ -162,6 +179,7 @@ class ProgressRepositoryTest {
         assertEquals("Leo", afterReset.activeProfile().name)
         // Parent settings MUST remain untouched!
         assertFalse(afterReset.settings.voiceEnabled)
+        assertEquals(PipVoice.JADE, afterReset.settings.pipVoice)
         assertFalse(afterReset.settings.soundEffectsEnabled)
         assertFalse(afterReset.settings.showDigitalBridge)
         assertTrue(afterReset.settings.stageLockedByParent)

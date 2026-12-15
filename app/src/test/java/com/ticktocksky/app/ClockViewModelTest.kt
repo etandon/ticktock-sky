@@ -2,6 +2,7 @@ package com.ticktocksky.app
 
 import com.ticktocksky.app.data.QuestRepository
 import com.ticktocksky.app.domain.ClockTimeProvider
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.SoundPort
@@ -59,6 +60,7 @@ class ClockViewModelTest {
     }
 
     private class FakeSoundPort : SoundPort {
+        override var pipVoice = PipVoice.ESHAN
         override var voiceEnabled: Boolean = true
         override var soundEffectsEnabled: Boolean = true
         override var chimePack: ChimePack = ChimePack.MARIMBA
@@ -269,6 +271,33 @@ class ClockViewModelTest {
         vm.onClockDragDelta(15f, draggingHourHand = true)
         vm.onClockDragEnd()
         assertTrue(vm.uiState.value.hasDraggedOnce)
+    }
+
+    @Test
+    fun changingPipVoiceUpdatesPlaybackAndRestoresChoiceEvenWhenMuted() {
+        val repo = FakeProgressRepository()
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(repo, sound, FakeTimeProvider())
+        assertEquals(PipVoice.ESHAN, vm.uiState.value.pipVoice)
+        vm.openParentCorner(true)
+        vm.previewVoice()
+        val stopsBeforeSwitch = sound.stopSpeakingCalls
+        vm.selectPipVoice(PipVoice.JADE)
+        assertTrue(sound.stopSpeakingCalls > stopsBeforeSwitch)
+        assertEquals(PipVoice.JADE, vm.uiState.value.pipVoice)
+        assertEquals(PipVoice.JADE, sound.pipVoice)
+        assertEquals(PipVoice.JADE, repo.load().settings.pipVoice)
+
+        vm.setVoiceEnabled(false)
+        val spokenBeforeSwitch = sound.spoken.size
+        vm.selectPipVoice(PipVoice.DARIAN)
+        vm.previewVoice()
+        assertEquals(spokenBeforeSwitch, sound.spoken.size)
+        val restoredSound = FakeSoundPort()
+        val restored = ClockViewModel(repo, restoredSound, FakeTimeProvider())
+        assertEquals(PipVoice.DARIAN, restored.uiState.value.pipVoice)
+        assertEquals(PipVoice.DARIAN, restoredSound.pipVoice)
+        assertFalse(restoredSound.voiceEnabled)
     }
 
     @Test

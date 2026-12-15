@@ -7,6 +7,7 @@ import com.ticktocksky.app.domain.AttemptStats
 import com.ticktocksky.app.domain.ChildProfile
 import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.MistakeEntry
+import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.ProgressRepository
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.model.ChimePack
@@ -99,6 +100,7 @@ object ProgressJsonCodec {
         append("{")
         append("\"showMagicPeekDefault\":").append(s.showMagicPeekDefault).append(",")
         append("\"showDigitalBridge\":").append(s.showDigitalBridge).append(",")
+        append("\"pipVoice\":").append(jsonString(s.pipVoice.folder)).append(",")
         append("\"voiceEnabled\":").append(s.voiceEnabled).append(",")
         append("\"soundEffectsEnabled\":").append(s.soundEffectsEnabled).append(",")
         append("\"stageLockedByParent\":").append(s.stageLockedByParent).append(",")
@@ -230,6 +232,7 @@ object ProgressJsonCodec {
     private fun decodeSettings(obj: Map<String, Any?>): AppSettings = AppSettings(
         showMagicPeekDefault = obj["showMagicPeekDefault"] as? Boolean ?: true,
         showDigitalBridge = obj["showDigitalBridge"] as? Boolean ?: true,
+        pipVoice = PipVoice.entries.firstOrNull { it.folder == obj["pipVoice"] } ?: PipVoice.ESHAN,
         voiceEnabled = obj["voiceEnabled"] as? Boolean ?: true,
         soundEffectsEnabled = obj["soundEffectsEnabled"] as? Boolean ?: true,
         stageLockedByParent = obj["stageLockedByParent"] as? Boolean ?: false,

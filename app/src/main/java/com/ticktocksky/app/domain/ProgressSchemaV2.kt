@@ -94,7 +94,8 @@ data class AppSettings(
     val voiceEnabled: Boolean = true,
     val soundEffectsEnabled: Boolean = true,
     val stageLockedByParent: Boolean = false,
-    val use24HourFormat: Boolean = false
+    val use24HourFormat: Boolean = false,
+    val pipVoice: PipVoice = PipVoice.ESHAN
 )
 
 /**
@@ -110,10 +111,13 @@ interface ProgressRepository {
  * Pure-Kotlin audio/TTS port enabling deterministic JVM unit testing of ViewModel flows.
  */
 interface SoundPort {
+    var pipVoice: PipVoice
     var voiceEnabled: Boolean
     var soundEffectsEnabled: Boolean
     var chimePack: ChimePack
     val isTtsAvailable: Boolean
+    val canPreviewVoice: Boolean
+        get() = isTtsAvailable
     val speechStatus: Flow<SpeechStatus>
         get() = flowOf(if (isTtsAvailable) SpeechStatus.READY else SpeechStatus.UNAVAILABLE)
 
