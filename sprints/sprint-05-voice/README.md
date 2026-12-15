@@ -1,6 +1,6 @@
 # Sprint 5 — Voice Quality ("Not Robotic")
 
-**Status:** ACTIVE — implementation complete, independent QA in progress
+**Status:** QA COMPLETE — PASS WITH OPEN ITEMS (implementation + QA defects fixed on `befc078`; listening/device gates remain)
 **App:** TickTock Sky (`ticktock-sky/`) — Android analog-clock learning app for ages ~5–8
 **Problem:** In the shipped app, Pip's spoken guidance sounds robotic and flat. It is the
 primary instruction channel for pre-readers, so voice quality is a core learning feature,
