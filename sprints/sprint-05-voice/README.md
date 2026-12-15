@@ -1,6 +1,6 @@
 # Sprint 5 — Voice Quality ("Not Robotic")
 
-**Status:** ACTIVE — planning & implementation in progress
+**Status:** ACTIVE — implementation complete, independent QA in progress
 **App:** TickTock Sky (`ticktock-sky/`) — Android analog-clock learning app for ages ~5–8
 **Problem:** In the shipped app, Pip's spoken guidance sounds robotic and flat. It is the
 primary instruction channel for pre-readers, so voice quality is a core learning feature,
@@ -29,7 +29,8 @@ keeping the app offline, private, lightweight, and accessible for kids.
 |---|---|---|
 | UX voice expert | Voice & learning-experience design: voice persona, prosody, pacing, utterance copy/markup, accessibility, parent trust | `ticktock-sky/sprints/sprint-05-voice/ux.md` |
 | Product manager | Scope, options trade-off (system TTS tuning vs. selecting better on-device voices vs. bundled pre-rendered human/neural clips + hybrid), requirements, acceptance criteria, rollout/versioning, risk | `ticktock-sky/sprints/sprint-05-voice/plan.md` |
-| Developer | Technical spike + implementation + tests + build verification | `ticktock-sky/app/**`, `ticktock-sky/sprints/sprint-05-voice/dev-log.md`, `qa-report.md` |
+| Developer | Technical spike + implementation + tests + build verification | `ticktock-sky/app/**`, `ticktock-sky/sprints/sprint-05-voice/dev-log.md` |
+| QA engineer | Independent verification of the rebased changes against the sprint brief, `plan.md` MUST criteria and `ux.md` rubric; final QA sign-off report | `ticktock-sky/sprints/sprint-05-voice/qa-report.md` |
 
 Do not edit files outside your ownership. Shared findings go in your own doc; reference
 the others' docs by path. Final integration/QA summary is written by the developer.
@@ -39,7 +40,9 @@ the others' docs by path. Final integration/QA summary is written by the develop
 - [ ] `plan.md` — prioritized MUST/SHOULD/WON'T scope with measurable acceptance criteria.
 - [ ] Implementation in `ticktock-sky/app` building and passing all unit tests.
 - [ ] `dev-log.md` — what changed, why, evidence, known limitations.
-- [ ] `qa-report.md` — verification results (tests, build, audio strategy checks).
+- [ ] `qa-report.md` — independent QA verification results (tests, build, manifest,
+  acceptance criteria, edge cases, audio strategy checks); PASS/FAIL/BLOCKED per item.
+- [ ] Changes committed and rebased on `origin/main` (commit `ae72aa5` on top of `830d253`).
 
 ## Ground rules
 - Offline only; no new network permission, no cloud TTS, no mic.
