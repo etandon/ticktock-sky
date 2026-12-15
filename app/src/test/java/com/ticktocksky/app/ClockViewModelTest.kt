@@ -311,6 +311,46 @@ class ClockViewModelTest {
     }
 
     @Test
+    fun changedFormatReplayRestoresTheOriginalQuestWithoutAdvancing() {
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(FakeProgressRepository(), sound, FakeTimeProvider())
+        vm.setUse24HourFormat(true)
+        vm.setMode(AppMode.STORY_QUEST)
+        val before = vm.uiState.value
+        assertEquals("Set the clock to 7 hundred hours.", sound.spoken.last())
+
+        vm.openParentCorner(true)
+        vm.setUse24HourFormat(false)
+        vm.openParentCorner(false)
+        vm.onPipTapped()
+
+        assertEquals("Good morning! Move the short arrow to 7 o'clock.", sound.spoken.last())
+        assertEquals(before.currentQuest?.id, vm.uiState.value.currentQuest?.id)
+        assertEquals(before.totalMinutes, vm.uiState.value.totalMinutes)
+    }
+
+    @Test
+    fun afternoonSpeakerReplayUsesTheSameTargetInBothFormats() {
+        val completed = QuestRepository.questsForStage(SkillStage.STAGE_1_HOURS)
+            .takeWhile { it.id != "s1_story" }.map { it.id }.toSet()
+        val repo = FakeProgressRepository(ProgressSchemaV2().updateActiveProfile {
+            it.copy(completedQuestIds = completed)
+        })
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(repo, sound, FakeTimeProvider())
+        vm.setMode(AppMode.STORY_QUEST)
+        val original = vm.uiState.value.currentQuest!!
+        assertEquals(18 * 60f, original.targetTotalMinutes)
+        vm.setUse24HourFormat(true)
+        vm.speakCurrentTimeOrPrompt()
+        assertEquals("Set the clock to 18 hundred hours.", sound.spoken.last())
+        vm.setUse24HourFormat(false)
+        vm.speakCurrentTimeOrPrompt()
+        assertEquals("For dinner, move the short arrow to 6 o'clock.", sound.spoken.last())
+        assertEquals(original, vm.uiState.value.currentQuest)
+    }
+
+    @Test
     fun independentMuteSurvivesProfileResetAndRestart() {
         val repo = FakeProgressRepository()
         val vm = ClockViewModel(repo, FakeSoundPort(), FakeTimeProvider())

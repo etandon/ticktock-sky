@@ -1,11 +1,24 @@
 package com.ticktocksky.app
 
 import com.ticktocksky.app.audio.PcmSynthesizer
+import com.ticktocksky.app.domain.SpeechKind
 import com.ticktocksky.app.model.ChimePack
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PcmSynthesizerTest {
+
+    @Test
+    fun praiseWaitsForTheSelectedCelebrationOnlyWhenEffectsAreEnabled() {
+        for (pack in ChimePack.entries) {
+            val durationMs = PcmSynthesizer.celebration(pack).size * 1000.0 / PcmSynthesizer.SAMPLE_RATE
+            val delayMs = SpeechKind.PRAISE.delayBeforeSpeech(true, pack)
+            assertEquals(if (pack == ChimePack.CUCKOO) 700L else 600L, delayMs)
+            assertTrue("$pack celebration outlasts praise delay", delayMs >= durationMs)
+            assertEquals(0L, SpeechKind.PRAISE.delayBeforeSpeech(false, pack))
+        }
+    }
 
     @Test
     fun allSynthesizedWaveforms_areNonEmptyAndProperlyBounded() {

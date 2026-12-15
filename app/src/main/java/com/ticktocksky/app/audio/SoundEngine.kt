@@ -326,7 +326,7 @@ class SoundEngine(context: Context) : SoundPort {
         main.removeCallbacks(deliverSpeech)
         val replaced = pendingSpeech.replace(SpeechRequest(text, kind))
         if (!isTtsAvailable) return
-        val delay = kind.delayBeforeSpeech(soundEffectsEnabled)
+        val delay = kind.delayBeforeSpeech(soundEffectsEnabled, chimePack)
         if (delay > 0) {
             if (!replaced) runCatching { tts?.stop() }
             main.postDelayed(deliverSpeech, delay)

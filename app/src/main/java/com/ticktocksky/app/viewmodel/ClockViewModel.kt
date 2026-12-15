@@ -521,12 +521,7 @@ class ClockViewModel(
                     .firstOrNull { it.id !in completed && it.id != currentQuest?.id }
                 val curated = QuestRepository.questsForStage(effectiveStage)
                 val nextCurated = curated.firstOrNull { it.id !in completed && it.id != currentQuest?.id }
-                    ?.let { quest ->
-                        if (use24 && quest.type == QuestType.SET_CLOCK) {
-                            val time = ClockMath.spokenTime24(quest.targetTotalMinutes)
-                            quest.copy(spokenPrompt = "Set the clock to $time.")
-                        } else quest
-                    }
+                    ?.withClockFormat(use24)
                 uncompletedCustom ?: nextCurated ?: QuestEngine.generateProceduralQuest(
                     stage = effectiveStage,
                     seed = ++proceduralSeedCounter * 7919L + effectiveStage.number * 37L + profile.totalStars * 13L,
@@ -971,9 +966,27 @@ class ClockViewModel(
         persistFromUiAndSchema(_uiState.value)
     }
 
+    // Reformat only the instruction. Restarting the quest would reset the hands and attempts.
+    private fun StoryQuest.withClockFormat(use24: Boolean): StoryQuest {
+        if (type == QuestType.READ_CLOCK) return this
+        val speech = when {
+            source == QuestSource.CURATED && !use24 ->
+                QuestRepository.allQuests.first { it.id == id }.spokenPrompt
+            source == QuestSource.CURATED -> "Set the clock to ${ClockMath.spokenTime24(targetTotalMinutes)}."
+            source == QuestSource.CUSTOM_ROUTINE ->
+                RoutineManager.spokenPrompt(title, targetTotalMinutes, stage, use24)
+            type == QuestType.ADJUST_CLOCK && source == QuestSource.PROCEDURAL ->
+                QuestEngine.elapsedPrompt(startTotalMinutes, targetDeltaMinutes, use24)
+            else -> QuestEngine.setClockPrompt(targetTotalMinutes, stage, use24, source)
+        }
+        return copy(spokenPrompt = speech)
+    }
+
     fun setUse24HourFormat(enabled: Boolean) {
         soundPort.playWoodenTick(accent = false)
-        _uiState.update { it.copy(use24HourFormat = enabled) }
+        _uiState.update {
+            it.copy(use24HourFormat = enabled, currentQuest = it.currentQuest?.withClockFormat(enabled))
+        }
         persistFromUiAndSchema(_uiState.value)
     }
 

@@ -102,21 +102,13 @@ object RoutineManager {
         if ((ClockMath.discreteTotalMinutes(start) % 720) == (ClockMath.discreteTotalMinutes(target) % 720)) {
             start = ClockMath.normalizeMinutes(target + 120f)
         }
-        val ttsLabel = sanitizeForTts(routine.label).ifBlank { "family time" }
         val digital = ClockMath.formatDigital(target, stage, use24Hour = use24Hour)
-        val spoken = ClockMath.spokenTime(target, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
 
         val prompt = if (!stage.showMinuteHand) {
             "Set ${ClockMath.hour12(target)} o'clock for ${routine.label}!"
         } else {
             "Set $digital for ${routine.label}!"
         }
-        val spokenPrompt = if (ttsLabel.split(' ').size <= 3 && ttsLabel.all { it.isLetterOrDigit() || it in " '-" }) {
-            "$ttsLabel! Set the clock to $spoken."
-        } else {
-            "Set the clock to $spoken."
-        }
-
         return StoryQuest(
             id = questIdFor(routine.id),
             stage = stage,
@@ -125,11 +117,21 @@ object RoutineManager {
             startTotalMinutes = start,
             title = routine.label,
             prompt = prompt,
-            spokenPrompt = spokenPrompt,
+            spokenPrompt = spokenPrompt(routine.label, target, stage, use24Hour),
             celebrationText = "${routine.label} ready!",
             emoji = routine.emoji,
             source = QuestSource.CUSTOM_ROUTINE
         )
+    }
+
+    internal fun spokenPrompt(label: String, target: Float, stage: SkillStage, use24Hour: Boolean): String {
+        val ttsLabel = sanitizeForTts(label).ifBlank { "family time" }
+        val spoken = ClockMath.spokenTime(target, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
+        return if (ttsLabel.split(' ').size <= 3 && ttsLabel.all { it.isLetterOrDigit() || it in " '-" }) {
+            "$ttsLabel! Set the clock to $spoken."
+        } else {
+            "Set the clock to $spoken."
+        }
     }
 
     /**

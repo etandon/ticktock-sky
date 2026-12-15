@@ -1,5 +1,6 @@
 package com.ticktocksky.app.domain
 
+import com.ticktocksky.app.model.ChimePack
 import java.util.Locale
 
 /** Engine metadata only. Voice names are opaque identifiers, never quality signals. */
@@ -25,8 +26,12 @@ enum class SpeechKind(val rate: Float, val delayMs: Long = 0) {
     PRAISE(0.94f, 600),
     TAP(0.94f, 300);
 
-    fun delayBeforeSpeech(effectsEnabled: Boolean): Long =
-        if (effectsEnabled || this == TAP || this == TIME) delayMs else 0
+    fun delayBeforeSpeech(effectsEnabled: Boolean, pack: ChimePack = ChimePack.MARIMBA): Long = when {
+        !effectsEnabled && this != TAP && this != TIME -> 0
+        // Cuckoo adds 25 ms to each of the four celebration notes.
+        this == PRAISE && pack == ChimePack.CUCKOO -> delayMs + 100
+        else -> delayMs
+    }
 }
 
 internal data class SpeechRequest(val text: String, val kind: SpeechKind)

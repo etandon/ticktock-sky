@@ -99,7 +99,6 @@ object QuestEngine {
 
         val flavor = pickFlavorForTime(targetTotal, rng)
         val digital = ClockMath.formatDigital(targetTotal, stage, use24Hour = use24Hour)
-        val spoken = ClockMath.bilingualSpokenTime(targetTotal, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
 
         val prompt = if (type == QuestType.READ_CLOCK) {
             if (!stage.showMinuteHand) "What o'clock is ${flavor.activity}?" else "What time is ${flavor.activity}?"
@@ -112,8 +111,7 @@ object QuestEngine {
             type == QuestType.READ_CLOCK && !stage.showMinuteHand ->
                 "Look at the short arrow. What hour does it show?"
             type == QuestType.READ_CLOCK -> "What time does Pip's clock show?"
-            !stage.showMinuteHand -> "Move the short arrow to $spoken."
-            else -> "Set the clock to $spoken."
+            else -> setClockPrompt(targetTotal, stage, use24Hour, QuestSource.PROCEDURAL)
         }
 
         return StoryQuest(
@@ -162,7 +160,6 @@ object QuestEngine {
         }
 
         val flavor = pickFlavorForTime(targetTotal, rng)
-        val startSpoken = ClockMath.spokenTime(startTotal, use24Hour = use24Hour)
 
         return StoryQuest(
             id = "jump_s${effectiveStage.number}_${seed.toString(16)}",
@@ -172,7 +169,7 @@ object QuestEngine {
             startTotalMinutes = startTotal,
             title = "Time-Jump: ${flavor.title}",
             prompt = "Move forward +$deltaMinutes min for ${flavor.activity}!",
-            spokenPrompt = "It's $startSpoken. Move the star hand forward $deltaMinutes minutes.",
+            spokenPrompt = elapsedPrompt(startTotal, deltaMinutes, use24Hour),
             celebrationText = "Time-Jump nailed!",
             emoji = "⏩",
             source = QuestSource.PROCEDURAL,
@@ -193,7 +190,6 @@ object QuestEngine {
             pickDistinctStart(stage, targetTotal, Random(targetTotal.toLong() + stage.number * 31L))
         }
         val digital = ClockMath.formatDigital(targetTotal, stage, use24Hour = use24Hour)
-        val spoken = ClockMath.bilingualSpokenTime(targetTotal, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
         val tag = MisconceptionTag.fromNameOrNull(entry.misconceptionTag)
 
         val prompt = if (type == QuestType.READ_CLOCK) {
@@ -206,7 +202,7 @@ object QuestEngine {
         val spokenPrompt = if (type == QuestType.READ_CLOCK) {
             "What time does Pip's clock show?"
         } else {
-            "Set the clock to $spoken."
+            setClockPrompt(targetTotal, stage, use24Hour, QuestSource.MISTAKE_REVIEW)
         }
 
         return StoryQuest(
@@ -330,6 +326,20 @@ object QuestEngine {
     ): MistakeEntry? {
         if (questsSinceLastReview < 2) return null // Strict <= 1-in-3 cap!
         return queue.firstOrNull { it.stageNumber == stage.number && it.cooldownRemaining <= 0 }
+    }
+
+    internal fun elapsedPrompt(start: Float, deltaMinutes: Int, use24Hour: Boolean): String {
+        val startSpoken = ClockMath.spokenTime(start, use24Hour = use24Hour)
+        return "It's $startSpoken. Move the star hand forward $deltaMinutes minutes."
+    }
+
+    internal fun setClockPrompt(target: Float, stage: SkillStage, use24Hour: Boolean, source: QuestSource): String {
+        val spoken = ClockMath.bilingualSpokenTime(target, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
+        return if (source == QuestSource.PROCEDURAL && !stage.showMinuteHand) {
+            "Move the short arrow to $spoken."
+        } else {
+            "Set the clock to $spoken."
+        }
     }
 
     private fun pickAlignedTarget(stage: SkillStage, rng: Random): Float {
