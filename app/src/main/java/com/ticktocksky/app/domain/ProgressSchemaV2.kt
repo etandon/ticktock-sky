@@ -4,6 +4,8 @@ import com.ticktocksky.app.model.ChimePack
 import com.ticktocksky.app.model.ClockTheme
 import com.ticktocksky.app.model.PipHat
 import com.ticktocksky.app.model.SkillStage
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 
 /**
  * Pure-Kotlin v2 offline persistence schema (zero android.* imports, zero reflection, R8-immune).
@@ -112,8 +114,11 @@ interface SoundPort {
     var soundEffectsEnabled: Boolean
     var chimePack: ChimePack
     val isTtsAvailable: Boolean
+    val speechStatus: Flow<SpeechStatus>
+        get() = flowOf(if (isTtsAvailable) SpeechStatus.READY else SpeechStatus.UNAVAILABLE)
 
     fun speak(text: String)
+    fun speak(text: String, kind: SpeechKind) = speak(text)
     fun stopSpeaking()
     fun playWoodenTick(accent: Boolean = false)
     fun playNumberChime(hourNumber: Int)

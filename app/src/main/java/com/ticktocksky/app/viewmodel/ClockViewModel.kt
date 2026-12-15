@@ -17,6 +17,7 @@ import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.QuestEngine
 import com.ticktocksky.app.domain.RoutineManager
 import com.ticktocksky.app.domain.SoundPort
+import com.ticktocksky.app.domain.SpeechKind
 import com.ticktocksky.app.domain.SystemClockTimeProvider
 import com.ticktocksky.app.model.AppMode
 import com.ticktocksky.app.model.ChimePack
@@ -295,6 +296,7 @@ class ClockViewModel(
     }
 
     private fun exitLiveNowMode() {
+        soundPort.stopSpeaking()
         stopLiveTickerOnly()
         _uiState.update { it.copy(isLiveNowMode = false) }
     }
@@ -360,7 +362,9 @@ class ClockViewModel(
     }
 
     fun onClockDragStart() {
-        soundPort.stopSpeaking()
+        if (_uiState.value.mode == AppMode.EXPLORE || _uiState.value.feedback != null) {
+            soundPort.stopSpeaking()
+        }
         // Touching any hand exits Live Sync immediately without fighting the child's finger!
         if (_uiState.value.isLiveNowMode) {
             stopLiveTickerOnly()
@@ -402,12 +406,12 @@ class ClockViewModel(
         val spoken = when {
             state.activeStage.showMinuteBadges -> {
                 val mins = if (hourNumber == 12) 60 else hourNumber * 5
-                if (mins == 60) "12 — o'clock!" else "$mins minutes!"
+                if (mins == 60) "12 o'clock." else "$mins minutes."
             }
-            !state.activeStage.showMinuteHand -> "$hourNumber o'clock!"
-            else -> "$hourNumber!"
+            !state.activeStage.showMinuteHand -> "$hourNumber o'clock."
+            else -> "$hourNumber."
         }
-        soundPort.speak(spoken)
+        soundPort.speak(spoken, SpeechKind.TAP)
 
         _uiState.update {
             it.copy(
@@ -418,37 +422,25 @@ class ClockViewModel(
     }
 
     fun onPipTapped() {
-        soundPort.playOwlHoot()
         val state = _uiState.value
-        val period = ClockMath.timeOfDayPeriod(state.totalMinutes)
-        val greeting = if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
-            state.currentQuest.spokenPrompt
-        } else if (state.isLiveNowMode && !state.activeStage.showMinuteHand) {
-            "Right now! ${ClockMath.stage1LivePhrasing(state.totalMinutes)}"
+        if (state.mode == AppMode.STORY_QUEST || state.isLiveNowMode) {
+            speakCurrentTimeOrPrompt()
         } else {
-            when (period) {
-                TimeOfDayPeriod.NIGHT ->
-                    "Hoo-hoo! It's starry night! Spin the clock to bring up the sun!"
-                TimeOfDayPeriod.DAWN ->
-                    "Good morning! Turn the clock hands to play through my day!"
-                else ->
-                    "Hoo-hoo! It's ${
-                        ClockMath.bilingualSpokenTime(
-                            state.totalMinutes,
-                            hourOnlyMode = !state.activeStage.showMinuteHand,
-                            use24Hour = state.use24HourFormat
-                        )
-                    }!"
+            soundPort.playOwlHoot()
+            val greeting = when (ClockMath.timeOfDayPeriod(state.totalMinutes)) {
+                TimeOfDayPeriod.NIGHT -> "It's starry tonight. Let's find the sun!"
+                TimeOfDayPeriod.DAWN -> "Good morning! Let's turn the clock."
+                else -> "Hello! Let's turn the clock together."
             }
+            soundPort.speak(greeting, SpeechKind.GREETING)
         }
-        soundPort.speak(greeting)
         _uiState.update { it.copy(pipWiggleCounter = it.pipWiggleCounter + 1) }
     }
 
     fun speakCurrentTimeOrPrompt() {
         val state = _uiState.value
         if (state.mode == AppMode.STORY_QUEST && state.currentQuest != null) {
-            soundPort.speak(state.currentQuest.spokenPrompt)
+            soundPort.speak(state.currentQuest.spokenPrompt, SpeechKind.PROMPT)
         } else {
             speakExploreTime(state.totalMinutes, isLive = state.isLiveNowMode)
         }
@@ -457,7 +449,7 @@ class ClockViewModel(
     private fun speakExploreTime(minutes: Float, isLive: Boolean) {
         val state = _uiState.value
         if (isLive && !state.activeStage.showMinuteHand) {
-            soundPort.speak("Right now! ${ClockMath.stage1LivePhrasing(minutes)}")
+            soundPort.speak(ClockMath.stage1LivePhrasing(minutes, forSpeech = true), SpeechKind.TIME)
             return
         }
         val spoken = ClockMath.bilingualSpokenTime(
@@ -465,13 +457,8 @@ class ClockViewModel(
             hourOnlyMode = !state.activeStage.showMinuteHand,
             use24Hour = state.use24HourFormat
         )
-        val period = ClockMath.timeOfDayPeriod(minutes)
-        val prefix = if (isLive) "Right now, it's" else "It's"
-        if (state.use24HourFormat) {
-            soundPort.speak("$prefix $spoken!")
-        } else {
-            soundPort.speak("$prefix $spoken ${period.spokenPhrase}!")
-        }
+        val period = if (state.use24HourFormat) "" else " ${ClockMath.timeOfDayPeriod(minutes).spokenPhrase}"
+        soundPort.speak("It's $spoken$period.", SpeechKind.TIME)
     }
 
     fun setMode(mode: AppMode) {
@@ -534,6 +521,12 @@ class ClockViewModel(
                     .firstOrNull { it.id !in completed && it.id != currentQuest?.id }
                 val curated = QuestRepository.questsForStage(effectiveStage)
                 val nextCurated = curated.firstOrNull { it.id !in completed && it.id != currentQuest?.id }
+                    ?.let { quest ->
+                        if (use24 && quest.type == QuestType.SET_CLOCK) {
+                            val time = ClockMath.spokenTime24(quest.targetTotalMinutes)
+                            quest.copy(spokenPrompt = "Set the clock to $time.")
+                        } else quest
+                    }
                 uncompletedCustom ?: nextCurated ?: QuestEngine.generateProceduralQuest(
                     stage = effectiveStage,
                     seed = ++proceduralSeedCounter * 7919L + effectiveStage.number * 37L + profile.totalStars * 13L,
@@ -599,10 +592,11 @@ class ClockViewModel(
         if (applyPendingPromotion) {
             persistFromUiAndSchema(_uiState.value)
         }
-        soundPort.speak(next.spokenPrompt)
+        soundPort.speak(next.spokenPrompt, SpeechKind.PROMPT)
     }
 
     fun adjustReadGuessHour(delta: Int) {
+        if (_uiState.value.feedback != null) soundPort.stopSpeaking()
         soundPort.playWoodenTick(accent = true)
         _uiState.update { state ->
             if (state.use24HourFormat) {
@@ -623,6 +617,7 @@ class ClockViewModel(
     }
 
     fun adjustReadGuessMinuteByDelta(deltaMinutes: Int) {
+        if (_uiState.value.feedback != null) soundPort.stopSpeaking()
         soundPort.playWoodenTick(accent = deltaMinutes % 5 == 0)
         _uiState.update { state ->
             val next = ((state.readGuessMinute + deltaMinutes) % 60 + 60) % 60
@@ -705,13 +700,12 @@ class ClockViewModel(
 
             val finalFeedback = if (wasAlreadyCompleted) {
                 feedback.copy(
-                    headline = "${quest.celebrationText} (Replay Pro!)",
-                    spokenHint = "Awesome replay! ${feedback.spokenHint}"
+                    headline = "${quest.celebrationText} (Replay Pro!)"
                 )
             } else {
                 feedback
             }
-            soundPort.speak(finalFeedback.spokenHint)
+            soundPort.speak(finalFeedback.spokenHint, SpeechKind.PRAISE)
 
             val unlockToasts = mutableListOf<UnlockToast>()
             if (earnedStars > 0) {
@@ -776,7 +770,7 @@ class ClockViewModel(
             }
         } else {
             soundPort.playGentleNudge()
-            soundPort.speak(feedback.spokenHint)
+            soundPort.speak(feedback.spokenHint, SpeechKind.HINT)
             val tag = feedback.misconceptionTag ?: MisconceptionTag.HOUR_OFF
             val updatedQueue = QuestEngine.recordMistake(activeProfile.mistakeQueue, quest, tag)
             val updatedStats = ProfileManager.recordAttemptResult(
@@ -829,7 +823,7 @@ class ClockViewModel(
         val starWord = if (needed == 1) "star" else "stars"
         val message = "Earn $needed more $starWord to unlock $itemName!"
         soundPort.playGentleNudge()
-        soundPort.speak(message)
+        soundPort.speak(message, SpeechKind.HINT)
         _uiState.update { it.copy(lockedItemNotice = message) }
         noticeJob?.cancel()
         noticeJob = viewModelScope.launch {
@@ -902,6 +896,7 @@ class ClockViewModel(
     fun stepClockForAccessibility(forward: Boolean) {
         val current = _uiState.value
         if (current.isReadQuestUnsolved) return
+        if (current.feedback?.isCorrect == false) soundPort.stopSpeaking()
         val step = current.activeStage.snapMinutes.toFloat() * if (forward) 1f else -1f
         val next = ClockMath.snapMinutesForStage(current.totalMinutes + step, current.activeStage)
         soundPort.playWoodenTick(accent = true)
@@ -1090,7 +1085,15 @@ class ClockViewModel(
         }
     }
 
+    fun previewVoice() {
+        val state = _uiState.value
+        if (state.showParentCornerSheet && state.voiceEnabled && soundPort.isTtsAvailable) {
+            soundPort.speak("It's four fifteen. That's quarter past four.", SpeechKind.PROMPT)
+        }
+    }
+
     fun openParentCorner(open: Boolean) {
+        soundPort.stopSpeaking()
         _uiState.update { it.copy(showParentCornerSheet = open) }
     }
 

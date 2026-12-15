@@ -74,6 +74,7 @@ import com.ticktocksky.app.model.QuestType
 import com.ticktocksky.app.model.SkillStage
 import com.ticktocksky.app.ui.components.GearedAnalogClock
 import com.ticktocksky.app.ui.components.LivingSkyBackdrop
+import com.ticktocksky.app.domain.SpeechStatus
 import com.ticktocksky.app.ui.components.ParentCornerSheet
 import com.ticktocksky.app.ui.components.PipOwlRoost
 import com.ticktocksky.app.ui.components.PipRoostSize
@@ -395,7 +396,10 @@ fun TickTockSkyScreen(viewModel: ClockViewModel) {
         }
 
         if (state.showParentCornerSheet) {
+            val speechStatus by viewModel.soundPort.speechStatus.collectAsStateWithLifecycle(SpeechStatus.STARTING)
             ParentCornerSheet(
+                speechStatus = speechStatus,
+                onPreviewVoice = viewModel::previewVoice,
                 state = state,
                 onSelectStage = { viewModel.selectStageFromParent(it) },
                 onSetStageLocked = viewModel::setStageLockedByParent,

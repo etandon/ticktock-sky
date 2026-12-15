@@ -108,14 +108,12 @@ object QuestEngine {
             else "Set $digital for ${flavor.activity}!"
         }
 
-        val spokenPrompt = if (type == QuestType.READ_CLOCK) {
-            if (!stage.showMinuteHand) {
-                "Look at the short arrow! What o'clock is Pip's ${flavor.activity}?"
-            } else {
-                "Look closely at Pip's clock! What time is it for ${flavor.activity}?"
-            }
-        } else {
-            "It's time for ${flavor.activity}! Set Pip's clock to $spoken!"
+        val spokenPrompt = when {
+            type == QuestType.READ_CLOCK && !stage.showMinuteHand ->
+                "Look at the short arrow. What hour does it show?"
+            type == QuestType.READ_CLOCK -> "What time does Pip's clock show?"
+            !stage.showMinuteHand -> "Move the short arrow to $spoken."
+            else -> "Set the clock to $spoken."
         }
 
         return StoryQuest(
@@ -164,13 +162,7 @@ object QuestEngine {
         }
 
         val flavor = pickFlavorForTime(targetTotal, rng)
-        val slicePhrase = when (deltaMinutes) {
-            15 -> "a quarter slice (15 min)"
-            30 -> "half the clock (30 min)"
-            45 -> "three quarters (45 min)"
-            else -> "one whole hour (60 min)"
-        }
-        val startSpoken = ClockMath.bilingualSpokenTime(startTotal, use24Hour = use24Hour)
+        val startSpoken = ClockMath.spokenTime(startTotal, use24Hour = use24Hour)
 
         return StoryQuest(
             id = "jump_s${effectiveStage.number}_${seed.toString(16)}",
@@ -180,7 +172,7 @@ object QuestEngine {
             startTotalMinutes = startTotal,
             title = "Time-Jump: ${flavor.title}",
             prompt = "Move forward +$deltaMinutes min for ${flavor.activity}!",
-            spokenPrompt = "Time-Jump! It's $startSpoken now. Sweep the star hand forward $slicePhrase for ${flavor.activity}!",
+            spokenPrompt = "It's $startSpoken. Move the star hand forward $deltaMinutes minutes.",
             celebrationText = "Time-Jump nailed!",
             emoji = "⏩",
             source = QuestSource.PROCEDURAL,
@@ -212,9 +204,9 @@ object QuestEngine {
         }
 
         val spokenPrompt = if (type == QuestType.READ_CLOCK) {
-            "Let's try a detective clock together! What time does Pip's clock show?"
+            "What time does Pip's clock show?"
         } else {
-            "Let's practice this fun time together! Set Pip's clock to $spoken!"
+            "Set the clock to $spoken."
         }
 
         return StoryQuest(

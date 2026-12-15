@@ -20,7 +20,7 @@ object QuestRepository {
             startTotalMinutes = 5f * 60f,
             title = "Wake Up Pip!",
             prompt = "Set 7 o'clock for sunrise!",
-            spokenPrompt = "Good morning! Slide the short arrow to 7 o'clock so Pip wakes up with the sun!",
+            spokenPrompt = "Good morning! Move the short arrow to 7 o'clock.",
             celebrationText = "Good morning, Pip!",
             emoji = "☀️"
         ),
@@ -32,7 +32,7 @@ object QuestRepository {
             startTotalMinutes = 6f * 60f,
             title = "Pancake Breakfast",
             prompt = "Set 8 o'clock for warm pancakes!",
-            spokenPrompt = "Yum! Pip smells berry pancakes. Slide the short arrow to 8 o'clock!",
+            spokenPrompt = "Pancake time! Slide the short arrow to 8 o'clock.",
             celebrationText = "Pancakes are ready!",
             emoji = "🥞"
         ),
@@ -44,7 +44,7 @@ object QuestRepository {
             startTotalMinutes = 9f * 60f,
             title = "Treehouse Picnic",
             prompt = "Set 12 o'clock for lunch!",
-            spokenPrompt = "Pip's tummy is rumbling! Point the short arrow straight up to 12 o'clock for picnic lunch!",
+            spokenPrompt = "For lunch, point the short arrow up to 12.",
             celebrationText = "Picnic blanket out!",
             emoji = "🥪"
         ),
@@ -56,7 +56,7 @@ object QuestRepository {
             startTotalMinutes = 15f * 60f,
             title = "Park Swing Check",
             prompt = "What o'clock is Pip's swing time?",
-            spokenPrompt = "Look at the short arrow! What o'clock is it for Pip's park swings?",
+            spokenPrompt = "Look at the short arrow. What hour does it show?",
             celebrationText = "3 o'clock swing time!",
             emoji = "🌳"
         ),
@@ -68,7 +68,7 @@ object QuestRepository {
             startTotalMinutes = 15f * 60f,
             title = "Sunset Soup",
             prompt = "Set 6 o'clock for cozy soup!",
-            spokenPrompt = "The sky is turning orange! Slide the short arrow straight down to 6 o'clock for dinner!",
+            spokenPrompt = "For dinner, move the short arrow to 6 o'clock.",
             celebrationText = "Cozy soup time!",
             emoji = "🍲"
         ),
@@ -80,7 +80,7 @@ object QuestRepository {
             startTotalMinutes = 18f * 60f,
             title = "Firefly Bedtime",
             prompt = "Set 8 o'clock for sleepy stars!",
-            spokenPrompt = "Twinkle stars are coming out! Move the short arrow to 8 o'clock so Pip puts on his nightcap.",
+            spokenPrompt = "Bedtime! Move the short arrow to 8 o'clock.",
             celebrationText = "Sweet dreams, Pip!",
             emoji = "🌙"
         ),
@@ -94,7 +94,7 @@ object QuestRepository {
             startTotalMinutes = 7f * 60f,
             title = "Wing Stretch",
             prompt = "Set half past 7 (7:30)!",
-            spokenPrompt = "Meet the Star hand! Glide the long star halfway down to 6 for half past 7!",
+            spokenPrompt = "For half past 7, move the star hand to 6.",
             celebrationText = "Big fluffy stretch!",
             emoji = "🌅"
         ),
@@ -106,7 +106,7 @@ object QuestRepository {
             startTotalMinutes = 8f * 60f,
             title = "Berry Basket",
             prompt = "Set 9:30 to pick berries!",
-            spokenPrompt = "Time to pick forest berries! Set the clock to half past 9.",
+            spokenPrompt = "Berry time! Set the clock to half past 9.",
             celebrationText = "Basket full of berries!",
             emoji = "🫐"
         ),
@@ -118,7 +118,7 @@ object QuestRepository {
             startTotalMinutes = 14f * 60f,
             title = "Firefly Train",
             prompt = "Set 3:30 to catch the train!",
-            spokenPrompt = "All aboard! Pip's Firefly Train arrives at half past 3. Wind the clock to 3:30!",
+            spokenPrompt = "Set the clock to 3 30. That's half past 3.",
             celebrationText = "Choo-choo! All aboard!",
             emoji = "🚂"
         ),
@@ -130,7 +130,7 @@ object QuestRepository {
             startTotalMinutes = 18f * 60f + 30f,
             title = "Bubble Splash",
             prompt = "What time is Pip's bubble bath?",
-            spokenPrompt = "Splish splash! Tell Pip what time the clock shows for bubble bath!",
+            spokenPrompt = "It's bath time! What time does the clock show?",
             celebrationText = "Half past 6 bubbles!",
             emoji = "🫧"
         ),
@@ -142,7 +142,7 @@ object QuestRepository {
             startTotalMinutes = 19f * 60f + 30f,
             title = "Moon Lullaby",
             prompt = "Set 8:30 for bedtime story!",
-            spokenPrompt = "Snuggle up! Set the clock to half past 8 for Pip's moon lullaby.",
+            spokenPrompt = "Set the clock to half past 8 for bed.",
             celebrationText = "Cozy story time!",
             emoji = "📖"
         ),
@@ -156,7 +156,7 @@ object QuestRepository {
             startTotalMinutes = 8f * 60f,
             title = "Treehouse Express",
             prompt = "Set quarter past 8 (8:15)!",
-            spokenPrompt = "Pip's school glider leaves at quarter past 8. Glide the star hand to 3!",
+            spokenPrompt = "Set the clock to 8 15. That's quarter past 8.",
             celebrationText = "Glider taking off!",
             emoji = "🚌"
         ),
@@ -168,7 +168,7 @@ object QuestRepository {
             startTotalMinutes = 10f * 60f,
             title = "Marimba Jam",
             prompt = "Set quarter to 11 (10:45)!",
-            spokenPrompt = "Music class starts at quarter to 11—that's 10:45! Keep the short arrow in 10's yard!",
+            spokenPrompt = "Set the clock to 10 45. That's quarter to 11.",
             celebrationText = "Ding-dong marimba time!",
             emoji = "🎵"
         ),
@@ -180,7 +180,7 @@ object QuestRepository {
             startTotalMinutes = 13f * 60f + 30f,
             title = "Windy Kite Hill",
             prompt = "Set quarter past 2 (2:15)!",
-            spokenPrompt = "Whoosh! Let's fly Pip's star kite at quarter past 2!",
+            spokenPrompt = "Let's fly a kite! Set the clock to quarter past 2.",
             celebrationText = "Up, up in the sky!",
             emoji = "🪁"
         ),
@@ -192,7 +192,7 @@ object QuestRepository {
             startTotalMinutes = 16f * 60f + 45f,
             title = "Grandma's Pie Timer",
             prompt = "What time is berry pie done?",
-            spokenPrompt = "Smells delicious! Look closely at 4's yard—what time does the clock show?",
+            spokenPrompt = "Look at the short arrow. What time does the clock show?",
             celebrationText = "4:45 — warm berry pie!",
             emoji = "🥧"
         ),
@@ -204,7 +204,7 @@ object QuestRepository {
             startTotalMinutes = 19f * 60f,
             title = "Telescope Sky",
             prompt = "Set 7:45 for stargazing!",
-            spokenPrompt = "Time for the telescope! Set the clock to quarter to 8—that's 7:45!",
+            spokenPrompt = "Set the clock to 7 45. That's quarter to 8.",
             celebrationText = "Look at that shooting star!",
             emoji = "🔭"
         ),
@@ -218,7 +218,7 @@ object QuestRepository {
             startTotalMinutes = 9f * 60f,
             title = "Acorn Mail",
             prompt = "Set 9:05 for the mail bird!",
-            spokenPrompt = "Tweet tweet! Acorn mail arrives at 9 oh 5. Count one 5-minute jump to 1!",
+            spokenPrompt = "Mail time! Set the clock to 9 oh 5.",
             celebrationText = "Special delivery!",
             emoji = "✉️"
         ),
@@ -230,7 +230,7 @@ object QuestRepository {
             startTotalMinutes = 13f * 60f,
             title = "Meadow Kickoff",
             prompt = "Set 1:20 for kickoff!",
-            spokenPrompt = "Skip count by fives: 5, 10, 15, 20! Set the clock to 1:20 for soccer!",
+            spokenPrompt = "Set the clock to 1 20 for soccer.",
             celebrationText = "Goal for Team Pip!",
             emoji = "⚽"
         ),
@@ -242,7 +242,7 @@ object QuestRepository {
             startTotalMinutes = 15f * 60f + 10f,
             title = "Cloud Cone Bell",
             prompt = "Set 3:40 for icy treats!",
-            spokenPrompt = "Ding-a-ling! Set the clock to 3:40 for berry ice cream cones!",
+            spokenPrompt = "Ice cream time! Set the clock to 3 40.",
             celebrationText = "Double scoop hooray!",
             emoji = "🍦"
         ),
@@ -254,7 +254,7 @@ object QuestRepository {
             startTotalMinutes = 16f * 60f + 55f,
             title = "Tricky Hour-Yard!",
             prompt = "Careful! What time is shown?",
-            spokenPrompt = "Ooh, a super detective puzzle! Has the short arrow crossed 5 yet? Tell Pip the exact time!",
+            spokenPrompt = "Has the short arrow crossed the next hour? What time is it?",
             celebrationText = "4:55! Master detective!",
             emoji = "🔍"
         ),
@@ -266,7 +266,7 @@ object QuestRepository {
             startTotalMinutes = 18f * 60f + 15f,
             title = "Firefly Rocket",
             prompt = "Set 6:50 for sky lanterns!",
-            spokenPrompt = "Sky lanterns float up at 6:50! Keep the short arrow in 6's yard and count by fives to 50!",
+            spokenPrompt = "Set the clock to 6 50 for the lanterns.",
             celebrationText = "Lanterns floating high!",
             emoji = "🏮"
         ),
@@ -280,7 +280,7 @@ object QuestRepository {
             startTotalMinutes = 7f * 60f + 5f,
             title = "Secret Birdsong",
             prompt = "Set exact time 7:12!",
-            spokenPrompt = "Listen closely! The robin sings at 7:12. Count 5, 10, then 2 tiny ticks!",
+            spokenPrompt = "The robin sings at 7 12. Can you set the clock?",
             celebrationText = "Sweet robin melody!",
             emoji = "🐦"
         ),
@@ -292,7 +292,7 @@ object QuestRepository {
             startTotalMinutes = 14f * 60f + 30f,
             title = "Sunbeam Map",
             prompt = "Set exact time 2:37!",
-            spokenPrompt = "A sunbeam points to the secret treasure at 2:37! Count to 35, then 2 tiny ticks!",
+            spokenPrompt = "Set the clock to 2 37 to find the treasure.",
             celebrationText = "Golden acorn found!",
             emoji = "🗺️"
         ),
@@ -304,7 +304,7 @@ object QuestRepository {
             startTotalMinutes = 20f * 60f + 48f,
             title = "Firefly Code",
             prompt = "Read the exact time!",
-            spokenPrompt = "Count by fives and add the tiny minute ticks! What exact time is on Pip's clock?",
+            spokenPrompt = "Count the tiny ticks. What time does the clock show?",
             celebrationText = "8:48 — Time Wizard!",
             emoji = "✨"
         ),
@@ -316,7 +316,7 @@ object QuestRepository {
             startTotalMinutes = 21f * 60f + 10f,
             title = "Comet Tail",
             prompt = "Set exact time 9:23!",
-            spokenPrompt = "A bright comet zooms by at 9:23! Count to 20, then 3 tiny minute ticks!",
+            spokenPrompt = "Set the clock to 9 23 to see the comet.",
             celebrationText = "Comet spotted!",
             emoji = "☄️"
         ),
@@ -328,7 +328,7 @@ object QuestRepository {
             startTotalMinutes = 16f * 60f + 45f,
             title = "Master Clockmaker",
             prompt = "Set exact time 4:58!",
-            spokenPrompt = "Final challenge! Set 4:58—just two tiny ticks before 5 o'clock!",
+            spokenPrompt = "Set the clock to 4 58. Two ticks before 5!",
             celebrationText = "You are a Minute Master!",
             emoji = "👑"
         )

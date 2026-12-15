@@ -104,14 +104,18 @@ object RoutineManager {
         }
         val ttsLabel = sanitizeForTts(routine.label).ifBlank { "family time" }
         val digital = ClockMath.formatDigital(target, stage, use24Hour = use24Hour)
-        val spoken = ClockMath.bilingualSpokenTime(target, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
+        val spoken = ClockMath.spokenTime(target, hourOnlyMode = !stage.showMinuteHand, use24Hour = use24Hour)
 
         val prompt = if (!stage.showMinuteHand) {
             "Set ${ClockMath.hour12(target)} o'clock for ${routine.label}!"
         } else {
             "Set $digital for ${routine.label}!"
         }
-        val spokenPrompt = "My Day time! Set Pip's clock to $spoken for $ttsLabel!"
+        val spokenPrompt = if (ttsLabel.split(' ').size <= 3 && ttsLabel.all { it.isLetterOrDigit() || it in " '-" }) {
+            "$ttsLabel! Set the clock to $spoken."
+        } else {
+            "Set the clock to $spoken."
+        }
 
         return StoryQuest(
             id = questIdFor(routine.id),

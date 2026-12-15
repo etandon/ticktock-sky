@@ -56,6 +56,7 @@ import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressSchemaV2
 import com.ticktocksky.app.domain.RoutineManager
+import com.ticktocksky.app.domain.SpeechStatus
 import com.ticktocksky.app.model.ClockMath
 import com.ticktocksky.app.model.MisconceptionTag
 import com.ticktocksky.app.model.SkillStage
@@ -76,6 +77,8 @@ fun ParentCornerSheet(
     onToggleMagicPeek: () -> Unit,
     onToggleDigitalBridge: () -> Unit,
     onSetUse24HourFormat: (Boolean) -> Unit,
+    speechStatus: SpeechStatus,
+    onPreviewVoice: () -> Unit,
     onSetVoiceEnabled: (Boolean) -> Unit,
     onSetSoundEffectsEnabled: (Boolean) -> Unit,
     onSwitchProfile: (String) -> Unit,
@@ -616,14 +619,25 @@ fun ParentCornerSheet(
                 onCheckedChange = onSetUse24HourFormat
             )
             ParentSwitchRow(
-                title = "Offline Voice Guide (TTS)",
-                subtitle = "Reads prompts, times & gentle coaching hints aloud",
+                title = "Pip’s voice",
+                subtitle = when (speechStatus) {
+                    SpeechStatus.STARTING -> "Checking for an offline English voice…"
+                    SpeechStatus.UNAVAILABLE -> "Pip’s voice is unavailable offline. You can still play."
+                    SpeechStatus.READY -> "Pip reads times, questions and hints aloud offline."
+                },
                 checked = state.voiceEnabled,
                 onCheckedChange = onSetVoiceEnabled
             )
+            OutlinedButton(
+                onClick = onPreviewVoice,
+                enabled = state.voiceEnabled && speechStatus == SpeechStatus.READY,
+                modifier = Modifier.heightIn(min = 48.dp)
+            ) {
+                Text("Try Pip’s voice")
+            }
             ParentSwitchRow(
                 title = "Wooden Ticks & Marimba Chimes",
-                subtitle = "Synthesized tactile sounds for numbers and snaps",
+                subtitle = "Play ticks, chimes and Pip’s hoot.",
                 checked = state.soundEffectsEnabled,
                 onCheckedChange = onSetSoundEffectsEnabled
             )

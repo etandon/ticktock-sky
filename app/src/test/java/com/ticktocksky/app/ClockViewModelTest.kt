@@ -62,7 +62,7 @@ class ClockViewModelTest {
         override var voiceEnabled: Boolean = true
         override var soundEffectsEnabled: Boolean = true
         override var chimePack: ChimePack = ChimePack.MARIMBA
-        override val isTtsAvailable: Boolean = true
+        override var isTtsAvailable: Boolean = true
 
         val spoken = mutableListOf<String>()
         var stopSpeakingCalls = 0
@@ -269,5 +269,61 @@ class ClockViewModelTest {
         vm.onClockDragDelta(15f, draggingHourHand = true)
         vm.onClockDragEnd()
         assertTrue(vm.uiState.value.hasDraggedOnce)
+    }
+
+    @Test
+    fun previewRequiresAnOpenParentSheetAndAvailableEnabledVoice() {
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(FakeProgressRepository(), sound, FakeTimeProvider())
+        vm.previewVoice()
+        vm.openParentCorner(true)
+        vm.setSoundEffectsEnabled(false)
+        assertTrue(sound.spoken.isEmpty())
+        vm.previewVoice()
+        assertEquals("It's four fifteen. That's quarter past four.", sound.spoken.single())
+        vm.setVoiceEnabled(false)
+        vm.previewVoice()
+        vm.setVoiceEnabled(true)
+        sound.isTtsAvailable = false
+        vm.previewVoice()
+        assertEquals(1, sound.spoken.size)
+        val stops = sound.stopSpeakingCalls
+        vm.openParentCorner(false)
+        assertTrue(sound.stopSpeakingCalls > stops)
+    }
+
+    @Test
+    fun dragKeepsQuestPromptAndPipRepeatsItWithoutChangingTimeFormat() {
+        val sound = FakeSoundPort()
+        val vm = ClockViewModel(FakeProgressRepository(), sound, FakeTimeProvider())
+        vm.setUse24HourFormat(true)
+        vm.setMode(AppMode.STORY_QUEST)
+        val prompt = sound.spoken.last()
+        assertEquals("Set the clock to 7 hundred hours.", prompt)
+        val stops = sound.stopSpeakingCalls
+        vm.onClockDragStart()
+        assertEquals(stops, sound.stopSpeakingCalls)
+        vm.onClockDragEnd()
+        vm.onPipTapped()
+        assertEquals(prompt, sound.spoken.last())
+        vm.setMode(AppMode.EXPLORE)
+        assertTrue(sound.stopSpeakingCalls > stops)
+    }
+
+    @Test
+    fun independentMuteSurvivesProfileResetAndRestart() {
+        val repo = FakeProgressRepository()
+        val vm = ClockViewModel(repo, FakeSoundPort(), FakeTimeProvider())
+        vm.setVoiceEnabled(false)
+        vm.addProfile("Test")
+        vm.resetProgress()
+        val sound = FakeSoundPort()
+        val restarted = ClockViewModel(repo, sound, FakeTimeProvider())
+        assertFalse(sound.voiceEnabled)
+        assertTrue(sound.soundEffectsEnabled)
+        restarted.toggleMuteAll()
+        assertFalse(sound.voiceEnabled || sound.soundEffectsEnabled)
+        restarted.toggleMuteAll()
+        assertTrue(sound.voiceEnabled && sound.soundEffectsEnabled)
     }
 }

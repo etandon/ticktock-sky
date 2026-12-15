@@ -4,8 +4,17 @@ import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
+import android.speech.tts.Voice
+import com.ticktocksky.app.domain.PipSpeech
 import com.ticktocksky.app.domain.SoundPort
+import com.ticktocksky.app.domain.SpeechKind
+import com.ticktocksky.app.domain.SpeechMailbox
+import com.ticktocksky.app.domain.SpeechRequest
+import com.ticktocksky.app.domain.SpeechStatus
+import com.ticktocksky.app.domain.SpeechVoice
 import com.ticktocksky.app.model.ChimePack
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -15,6 +24,8 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /**
  * Pure-Kotlin PCM synthesizer extracted for off-main caching and fast JVM unit testing.
@@ -190,7 +201,7 @@ object PcmSynthesizer {
  * - Single-slot coalescing pending request + single reusable MODE_STREAM AudioTrack so rapid
  *   60fps Stage 5 spins NEVER queue 50 delayed clicks or exhaust AudioFlinger tracks.
  * - Re-checks soundEffectsEnabled & released state before playback; guarded against post-release crashes.
- * - TTS locale fallback (Locale.US -> Locale.getDefault() -> Locale.ENGLISH) + cold-start speech queue.
+ * - Installed English voice selection and a single pending cold-start request.
  */
 class SoundEngine(context: Context) : SoundPort {
 
@@ -205,21 +216,23 @@ class SoundEngine(context: Context) : SoundPort {
     @Volatile
     private var streamTrack: AudioTrack? = null
 
+    private val main = Handler(Looper.getMainLooper())
     private var tts: TextToSpeech? = null
-    @Volatile
-    private var ttsReady = false
-    @Volatile
-    private var pendingSpeech: String? = null
+    private val status = MutableStateFlow(SpeechStatus.STARTING)
+    override val speechStatus = status.asStateFlow()
+    private val pendingSpeech = SpeechMailbox()
+    private val deliverSpeech = Runnable {
+        if (!released.get() && voiceEnabled && isTtsAvailable) pendingSpeech.take()?.let(::speakInternal)
+    }
 
     override val isTtsAvailable: Boolean
-        get() = ttsReady
+        get() = status.value == SpeechStatus.READY
 
     @Volatile
     override var voiceEnabled: Boolean = true
         set(value) {
             field = value
             if (!value) {
-                pendingSpeech = null
                 stopSpeaking()
             }
         }
@@ -253,53 +266,88 @@ class SoundEngine(context: Context) : SoundPort {
         }
 
         runCatching {
-            tts = TextToSpeech(context.applicationContext) { status ->
-                if (released.get()) return@TextToSpeech
-                if (status == TextToSpeech.SUCCESS) {
-                    val locales = listOf(Locale.US, Locale.getDefault(), Locale.ENGLISH).distinct()
-                    var languageOk = false
-                    for (locale in locales) {
-                        val res = tts?.setLanguage(locale)
-                        if (res != null &&
-                            res != TextToSpeech.LANG_MISSING_DATA &&
-                            res != TextToSpeech.LANG_NOT_SUPPORTED
-                        ) {
-                            languageOk = true
-                            break
-                        }
-                    }
-                    tts?.setSpeechRate(0.92f)
-                    tts?.setPitch(1.08f)
-                    ttsReady = languageOk
-                    if (languageOk) {
-                        val queued = pendingSpeech
-                        pendingSpeech = null
-                        if (!queued.isNullOrBlank() && voiceEnabled) {
-                            speakInternal(queued)
-                        }
-                    }
-                }
+            tts = TextToSpeech(context.applicationContext) { result ->
+                // Post even a synchronous init callback so the constructor has returned.
+                main.post { initializeSpeech(result) }
             }
+        }.onFailure { finishSpeechInit(false) }
+    }
+
+    private fun initializeSpeech(result: Int) {
+        if (released.get()) return
+        val engine = tts
+        if (engine == null || result != TextToSpeech.SUCCESS) return finishSpeechInit(false)
+        runSafeAudioTask {
+            val ready = runCatching { configureSpeech(engine) }.getOrDefault(false)
+            main.post { finishSpeechInit(ready) }
         }
     }
 
-    override fun speak(text: String) {
-        if (released.get() || !voiceEnabled || text.isBlank()) return
-        if (!ttsReady) {
-            pendingSpeech = text
-            return
-        }
-        speakInternal(text)
+    private fun finishSpeechInit(ready: Boolean) {
+        if (released.get()) return
+        status.value = if (ready) SpeechStatus.READY else SpeechStatus.UNAVAILABLE
+        val queued = pendingSpeech.take()
+        if (ready && queued != null) speak(queued.text, queued.kind)
     }
 
-    private fun speakInternal(text: String) {
+    private fun Voice.metadata() = SpeechVoice(
+        name, locale, quality, latency, isNetworkConnectionRequired,
+        installed = features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == false
+    )
+
+    private fun configureSpeech(engine: TextToSpeech): Boolean {
+        val voices = runCatching { engine.voices.orEmpty() }.getOrDefault(emptySet())
+            .mapNotNull { voice -> runCatching { voice.metadata() to voice }.getOrNull() }
+            .toMap()
+        PipSpeech.selectVoice(
+            voices.keys, Locale.getDefault(),
+            fallback = { engine.voice?.metadata() },
+            activate = {
+                if (engine.setVoice(voices.getValue(it)) == TextToSpeech.SUCCESS) engine.voice?.metadata()
+                else null
+            }
+        ) ?: return false
         runCatching {
-            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "tts_${System.nanoTime()}")
+            engine.setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
         }
+        runCatching { engine.setPitch(PipSpeech.PITCH) }
+        return true
+    }
+
+    override fun speak(text: String) = speak(text, SpeechKind.PROMPT)
+
+    override fun speak(text: String, kind: SpeechKind) {
+        if (released.get() || !voiceEnabled || text.isBlank() || status.value == SpeechStatus.UNAVAILABLE) return
+        main.removeCallbacks(deliverSpeech)
+        val replaced = pendingSpeech.replace(SpeechRequest(text, kind))
+        if (!isTtsAvailable) return
+        val delay = kind.delayBeforeSpeech(soundEffectsEnabled)
+        if (delay > 0) {
+            if (!replaced) runCatching { tts?.stop() }
+            main.postDelayed(deliverSpeech, delay)
+        } else {
+            deliverSpeech.run()
+        }
+    }
+
+    private fun speakInternal(request: SpeechRequest) {
+        val engine = tts ?: return
+        runCatching { engine.setSpeechRate(request.kind.rate) }
+        // Keep each turn atomic. Punctuation gives the engine context on both sides of a pause.
+        val result = runCatching {
+            engine.speak(PipSpeech.render(request.text), TextToSpeech.QUEUE_FLUSH, null, "tts_${System.nanoTime()}")
+        }.getOrNull()
+        if (result != TextToSpeech.SUCCESS) status.value = SpeechStatus.UNAVAILABLE
     }
 
     override fun stopSpeaking() {
-        pendingSpeech = null
+        main.removeCallbacks(deliverSpeech)
+        pendingSpeech.clear()
         if (released.get()) return
         runCatching { tts?.stop() }
     }
@@ -465,9 +513,11 @@ class SoundEngine(context: Context) : SoundPort {
     override fun release() {
         if (!released.compareAndSet(false, true)) return
         pendingSound.set(null)
-        pendingSpeech = null
+        main.removeCallbacks(deliverSpeech)
+        pendingSpeech.clear()
+        status.value = SpeechStatus.UNAVAILABLE
+        runCatching { tts?.stop() }
         runCatching {
-            tts?.stop()
             tts?.shutdown()
             tts = null
         }

@@ -390,15 +390,20 @@ object ClockMath {
     /**
      * Honest Stage 1 "Right Now!" live-mode 3-band phrasing (never fakes 4:47 as 4:00).
      */
-    fun stage1LivePhrasing(totalMinutes: Float): String {
+    fun stage1LivePhrasing(totalMinutes: Float, forSpeech: Boolean = false): String {
         val h = hour12(totalMinutes)
         val m = minute(totalMinutes)
         val nextH = if (h == 12) 1 else h + 1
-        return when (m) {
-            0 -> "Right on $h o'clock!"
-            in 1..9 -> "Just past $h o'clock!"
-            in 10..44 -> "Between $h and $nextH — still in $h's yard!"
-            else -> "Almost $nextH o'clock — still in $h's yard!"
+        val phrase = when (m) {
+            0 -> if (forSpeech) "It's $h o'clock" else "Right on $h o'clock"
+            in 1..9 -> "Just past $h o'clock"
+            in 10..44 -> "Between $h and $nextH"
+            else -> "Almost $nextH o'clock"
+        }
+        return when {
+            forSpeech -> "$phrase."
+            m >= 10 -> "$phrase — still in $h's yard!"
+            else -> "$phrase!"
         }
     }
 
@@ -462,23 +467,15 @@ object ClockMath {
         }
 
         if (isExactMatch) {
-            val spoken = bilingualSpokenTime(
+            val spoken = spokenTime(
                 quest.targetTotalMinutes,
                 hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS,
                 use24Hour = use24Hour
             )
-            // E7: Gentle AM/PM sky-awareness tip in Stages 3–5 (never fails a 12-hour analog match!)
-            val amPmMismatch = quest.stage.number >= 3 && isAm(currentTotalMinutes) != isAm(quest.targetTotalMinutes)
-            val skyNote = if (amPmMismatch) {
-                val targetPeriod = timeOfDayPeriod(quest.targetTotalMinutes).spokenPhrase
-                " Watch the sky shift to $targetPeriod!"
-            } else {
-                ""
-            }
             return DiagnosticFeedback(
                 isCorrect = true,
                 headline = quest.celebrationText,
-                spokenHint = "Hoo-hoo! ${quest.celebrationText} You set $spoken!$skyNote"
+                spokenHint = "You set $spoken!"
             )
         }
 
@@ -488,7 +485,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Slide the short arrow to $targetH!",
-                spokenHint = "So close! Slide the short arrow right to $targetH for $targetH o'clock.",
+                spokenHint = "Slide the short arrow to $targetH.",
                 highlightHourZone = targetH,
                 misconceptionTag = MisconceptionTag.HOUR_OFF
             )
@@ -498,7 +495,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "$targetH:45 = Quarter to $nextTargetH!",
-                spokenHint = "Ooh, tricky one! $targetH 45 is also called quarter to $nextTargetH. The short arrow stays in $targetH's yard while the star hand drives up toward $nextTargetH's house!",
+                spokenHint = "It's quarter to $nextTargetH. Keep the short arrow in $targetH's yard.",
                 highlightHourZone = targetH,
                 highlightDestinationHour = nextTargetH,
                 misconceptionTag = MisconceptionTag.QUARTER_TO_TRAP
@@ -509,7 +506,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Peek at $targetH's yard!",
-                spokenHint = "Ooh, almost! Look closely at the short arrow—has it crossed $nextTargetH yet? Slide it back into $targetH's yard!",
+                spokenHint = "Slide the short arrow back into $targetH's yard.",
                 highlightHourZone = targetH,
                 misconceptionTag = MisconceptionTag.HOUR_ZONE_OVERSHOOT
             )
@@ -524,7 +521,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Short arrow = Hour, Star = Minutes!",
-                spokenHint = "Good try! Remember, the short arrow shows the hour $targetH, and the long star hand counts the minutes.",
+                spokenHint = "The short arrow shows the hour. Move it to $targetH.",
                 highlightHourZone = targetH,
                 highlightMinuteArcTo = targetM,
                 misconceptionTag = MisconceptionTag.HAND_SWAP
@@ -532,14 +529,16 @@ object ClockMath {
         }
 
         if (currentH == targetH) {
-            val minuteTip = when {
-                targetM == 0 -> "Great hour! Point the long star straight up to 12 for $targetH o'clock."
-                targetM == 15 -> "Great hour! For $targetH 15, also called quarter past $targetH, glide the star hand to 3."
-                targetM == 30 -> "Great hour! For $targetH 30, also called half past $targetH, glide the star hand halfway down to 6."
-                targetM == 45 -> "Great hour! For $targetH 45, also called quarter to $nextTargetH, glide the star hand to 9 as it heads toward $nextTargetH."
-                quest.stage == SkillStage.STAGE_5_EXACT_MINUTES ->
-                    "The short arrow is right in $targetH's yard! Count by fives, then tiny minute ticks to $targetM."
-                else -> "The short arrow is right in $targetH's yard! Now let's count by fives to $targetM minutes."
+            val minuteTip = when (targetM) {
+                0 -> "Point the star hand up to 12."
+                15 -> "For quarter past $targetH, move the star hand to 3."
+                30 -> "For half past $targetH, move the star hand to 6."
+                45 -> "For quarter to $nextTargetH, move the star hand to 9."
+                else -> if (quest.stage == SkillStage.STAGE_5_EXACT_MINUTES) {
+                    "Count by fives, then tiny ticks to $targetM."
+                } else {
+                    "Count by fives to $targetM minutes."
+                }
             }
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -556,7 +555,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Star hand is right! Check the short arrow.",
-                spokenHint = "Your star hand is spot on! Now guide the short arrow into $targetH's yard.",
+                spokenHint = "Guide the short arrow into $targetH's yard.",
                 highlightHourZone = targetH,
                 misconceptionTag = MisconceptionTag.HOUR_OFF
             )
@@ -565,7 +564,7 @@ object ClockMath {
         return DiagnosticFeedback(
             isCorrect = false,
             headline = "Let's check $targetH's yard together!",
-            spokenHint = "Nice try! Put the short arrow in $targetH's yard and point the star hand for ${bilingualSpokenTime(quest.targetTotalMinutes, use24Hour = use24Hour)}.",
+            spokenHint = "Start with the short arrow in $targetH's yard.",
             highlightHourZone = targetH,
             highlightMinuteArcTo = if (targetM > 0) targetM else null,
             highlightDestinationHour = if (targetM == 45) nextTargetH else null,
@@ -599,7 +598,7 @@ object ClockMath {
         }
 
         if (hourMatches && effectiveGuessedM == targetM) {
-            val spoken = bilingualSpokenTime(
+            val spoken = spokenTime(
                 quest.targetTotalMinutes,
                 hourOnlyMode = quest.stage == SkillStage.STAGE_1_HOURS,
                 use24Hour = use24Hour
@@ -607,7 +606,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = true,
                 headline = quest.celebrationText,
-                spokenHint = "Yay! ${quest.celebrationText} The clock says $spoken!"
+                spokenHint = "You spotted $spoken!"
             )
         }
 
@@ -615,7 +614,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "$targetH:45 = Quarter to $nextTargetH!",
-                spokenHint = "So close! The star hand at 9 is driving up to $nextTargetH, so it's quarter to $nextTargetH—but the short arrow is still inside $targetH's yard, so it's $targetH 45!",
+                spokenHint = "It's quarter to $nextTargetH. The short arrow is in $targetH's yard.",
                 highlightHourZone = targetH,
                 highlightDestinationHour = nextTargetH,
                 misconceptionTag = MisconceptionTag.QUARTER_TO_TRAP
@@ -626,7 +625,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Check $targetH's yard!",
-                spokenHint = "Tricky one! Look at the short arrow—it hasn't crossed $nextTargetH yet, so it's still $targetH!",
+                spokenHint = "Has the short arrow passed $nextTargetH yet?",
                 highlightHourZone = targetH,
                 misconceptionTag = MisconceptionTag.HOUR_ZONE_OVERSHOOT
             )
@@ -640,7 +639,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Numbers count by 5s for minutes!",
-                spokenHint = "Great eye spotting the $effectiveGuessedM! Each big number means 5 minutes for the long star hand—count by fives to $targetM!",
+                spokenHint = "Count by fives up to the star hand.",
                 highlightHourZone = targetH,
                 highlightMinuteArcTo = targetM,
                 misconceptionTag = MisconceptionTag.LITERAL_MINUTE_NUMERAL
@@ -657,7 +656,7 @@ object ClockMath {
                 return DiagnosticFeedback(
                     isCorrect = false,
                     headline = "Short arrow = Hour, Star = Minutes!",
-                    spokenHint = "Good try! Read the short arrow first for the hour $targetH, then the long star hand for the minutes.",
+                    spokenHint = "Read the short arrow first. What hour does it show?",
                     highlightHourZone = targetH,
                     highlightMinuteArcTo = if (targetM > 0) targetM else null,
                     misconceptionTag = MisconceptionTag.HAND_SWAP
@@ -667,21 +666,15 @@ object ClockMath {
 
         if (effectiveGuessedH12 == targetH) {
             val minuteCoach = when (quest.stage) {
-                SkillStage.STAGE_1_HOURS -> "Check the short arrow—it points right at $targetH o'clock!"
-                SkillStage.STAGE_2_HALF_HOURS -> when (targetM) {
-                    30 -> "You got hour $targetH! The star hand points straight down to 6—that's $targetH 30, half past $targetH."
-                    else -> "You got hour $targetH! The star hand points straight up to 12—that's $targetH o'clock."
+                SkillStage.STAGE_1_HOURS -> "Look at the short arrow. It points to $targetH."
+                SkillStage.STAGE_2_HALF_HOURS, SkillStage.STAGE_3_QUARTERS -> when (targetM) {
+                    15 -> "The star hand points to 3. That's quarter past $targetH."
+                    30 -> "The star hand points to 6. That's half past $targetH."
+                    45 -> "The star hand points to 9. That's quarter to $nextTargetH."
+                    else -> "The star hand points to 12. That's $targetH o'clock."
                 }
-                SkillStage.STAGE_3_QUARTERS -> when (targetM) {
-                    15 -> "You got hour $targetH! The star hand is on 3—that's $targetH 15, quarter past $targetH."
-                    30 -> "You got hour $targetH! The star hand is on 6—that's $targetH 30, half past $targetH."
-                    45 -> "You got hour $targetH! The star hand is on 9—that's $targetH 45, quarter to $nextTargetH."
-                    else -> "You got hour $targetH! The star hand is on 12—that's $targetH o'clock."
-                }
-                SkillStage.STAGE_4_FIVE_MINUTES ->
-                    "You got the hour $targetH! Now count by fives around to where the long star hand points."
-                SkillStage.STAGE_5_EXACT_MINUTES ->
-                    "You got the hour $targetH! Count by fives, then add the tiny minute ticks to the long star hand."
+                SkillStage.STAGE_4_FIVE_MINUTES -> "Count by fives up to the star hand."
+                SkillStage.STAGE_5_EXACT_MINUTES -> "Count by fives, then add the tiny ticks."
             }
             return DiagnosticFeedback(
                 isCorrect = false,
@@ -697,7 +690,7 @@ object ClockMath {
         return DiagnosticFeedback(
             isCorrect = false,
             headline = "Look at the glowing hour yard!",
-            spokenHint = "Look closely at the short arrow—it's resting inside $targetH's yard!",
+            spokenHint = "Look at the short arrow. It's in $targetH's yard.",
             highlightHourZone = targetH,
             misconceptionTag = MisconceptionTag.HOUR_OFF
         )
@@ -718,11 +711,11 @@ object ClockMath {
         val tolerance = if (quest.stage.snapMinutes <= 5) 0 else 2
 
         if (abs(netMoved - targetDelta) <= tolerance && netMoved > 0) {
-            val endSpoken = bilingualSpokenTime(quest.targetTotalMinutes, use24Hour = use24Hour)
+            val endSpoken = spokenTime(quest.targetTotalMinutes, use24Hour = use24Hour)
             return DiagnosticFeedback(
                 isCorrect = true,
                 headline = quest.celebrationText,
-                spokenHint = "Hoo-hoo! ${quest.celebrationText} $targetDelta minutes forward brings us to $endSpoken!"
+                spokenHint = "You reached $endSpoken!"
             )
         }
 
@@ -733,7 +726,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Spin forward clockwise +$targetDelta min!",
-                spokenHint = "Oops, the clock went backward! Spin the star hand forward clockwise along the glowing slice for $targetDelta minutes!",
+                spokenHint = "Follow the glow clockwise with the star hand.",
                 highlightHourZone = targetH,
                 highlightMinuteArcTo = if (targetM > 0) targetM else null,
                 misconceptionTag = MisconceptionTag.MINUTE_OFF
@@ -745,7 +738,7 @@ object ClockMath {
             return DiagnosticFeedback(
                 isCorrect = false,
                 headline = "Keep going! $remaining more min forward.",
-                spokenHint = "Great start! Keep gliding forward $remaining more minutes to fill the glowing time slice!",
+                spokenHint = "Move forward $remaining more ${if (remaining == 1) "minute" else "minutes"}.",
                 highlightHourZone = targetH,
                 highlightMinuteArcTo = if (targetM > 0) targetM else null,
                 misconceptionTag = MisconceptionTag.MINUTE_OFF
@@ -756,7 +749,7 @@ object ClockMath {
         return DiagnosticFeedback(
             isCorrect = false,
             headline = "A tiny bit past! Slide back $extra min.",
-            spokenHint = "So close! You went $extra minutes past the glowing time slice—gently slide back to the end of the slice!",
+            spokenHint = "Slide back to the end of the glowing slice.",
             highlightHourZone = targetH,
             highlightMinuteArcTo = if (targetM > 0) targetM else null,
             misconceptionTag = MisconceptionTag.MINUTE_OFF
