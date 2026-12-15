@@ -38,9 +38,10 @@ WHY PARENTS & TEACHERS LOVE TICKTOCK SKY
 Celebrate real learning with Pip's Firefly Jar, collectible owl hats, high-contrast palettes, and synthesized marimba chimes — all offline, calm, and joyful.
 ```
 
-- **Release Notes (`v2.1.2`, 418 / 500 chars):**
+- **Release Notes (`v2.1.3`, 499 / 500 chars):**
 ```text
-Welcome to TickTock Sky v2.1.2!
+Welcome to TickTock Sky v2.1.3!
+• Installed app version now shown at the top of Parent Corner
 • Interactive geared analog clock with 5 Montessori learning stages
 • Magic Peek X-Ray hour zones, gears, and 5-minute skip arcs
 • Infinite Story Quests, Elapsed Time challenges & Smart Mistake Review

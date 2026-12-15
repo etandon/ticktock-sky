@@ -1,4 +1,4 @@
-# Google Play Store Publishing Checklist — TickTock Sky (`v2.1.2`)
+# Google Play Store Publishing Checklist — TickTock Sky (`v2.1.3`)
 
 Everything in the codebase, build pipeline, privacy compliance, and store artwork is ready. Follow these steps to publish `com.ticktocksky.app` in Google Play Console.
 
@@ -86,7 +86,7 @@ Use the pre-written answers in `play-store/STORE_LISTING.md`:
 
 ### Pre-Flight Verification Already Completed
 - `targetSdk = 36` / `compileSdk = 36` (Android 16 — required for new apps on Google Play since August 31, 2026)
-- `versionCode = 7`, `versionName = "2.1.2"`
+- `versionCode = 8`, `versionName = "2.1.3"`
 - `minSdk = 26` (Android 8.0+)
 - Zero network permissions (`INTERNET` absent), zero `AD_ID`, zero third-party tracking SDKs
 - 16 KB page-size ELF alignment verified (`PT_LOAD p_align = 16384` on `arm64-v8a` & `x86_64`)

@@ -48,8 +48,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ticktocksky.app.BuildConfig
 import com.ticktocksky.app.domain.CustomRoutine
 import com.ticktocksky.app.domain.ProfileManager
 import com.ticktocksky.app.domain.ProgressSchemaV2
@@ -120,16 +122,38 @@ fun ParentCornerSheet(
                 color = Color(0xFF1C2A44)
             )
             Spacer(Modifier.height(6.dp))
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = Color(0xFFE3F6E8)
+            val versionLabel = "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Text(
-                    text = "100% Offline  •  Zero Ads  •  All 5 Stages Free",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = Color(0xFF185A34),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFE3F6E8)
+                ) {
+                    Text(
+                        text = "100% Offline  •  Zero Ads  •  All 5 Stages Free",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF185A34),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF4EFE5),
+                    modifier = Modifier.clearAndSetSemantics {
+                        contentDescription =
+                            "App version ${BuildConfig.VERSION_NAME}, build ${BuildConfig.VERSION_CODE}"
+                    }
+                ) {
+                    Text(
+                        text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = Color(0xFF1C2A44),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
 
             // ==================== E6: Offline Child Profiles (up to 4) ====================
@@ -685,7 +709,7 @@ fun ParentCornerSheet(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "TickTock Sky v2.1.1 • Offline Educational Edition",
+                    text = "TickTock Sky $versionLabel • Offline Educational Edition",
                     style = MaterialTheme.typography.labelSmall,
                     color = Color(0xFF5A687D)
                 )

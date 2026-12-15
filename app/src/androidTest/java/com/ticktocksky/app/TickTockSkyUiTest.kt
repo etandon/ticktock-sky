@@ -39,6 +39,9 @@ class TickTockSkyUiTest {
         // TalkBack semantic OnClick action MUST open Parent Corner cleanly
         gateNode.performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("Parent Corner").assertIsDisplayed()
+        composeRule
+            .onNodeWithContentDescription("App version ${BuildConfig.VERSION_NAME}", substring = true)
+            .assertIsDisplayed()
         composeRule.onNodeWithText("My Day with Pip", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Stage 1: Hour Explorers").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("Stage 5: Minute Masters").performScrollTo().assertIsDisplayed()
