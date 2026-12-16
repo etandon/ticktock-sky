@@ -1,0 +1,7 @@
+{
+  "voice": "jade",
+  "voice_id": "g7LVvkPWALzPxOQbF6OE",
+  "model_id": "eleven_multilingual_v2",
+  "bitrate_kbps": 64,
+  "clip_count": 332
+}

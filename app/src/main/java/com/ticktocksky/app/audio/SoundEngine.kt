@@ -14,6 +14,7 @@ import com.ticktocksky.app.domain.PipVoice
 import com.ticktocksky.app.domain.SoundPort
 import com.ticktocksky.app.domain.SpeechKind
 import com.ticktocksky.app.domain.SpeechMailbox
+import com.ticktocksky.app.domain.SpeechPlan
 import com.ticktocksky.app.domain.SpeechRequest
 import com.ticktocksky.app.domain.SpeechStatus
 import com.ticktocksky.app.domain.SpeechVoice
@@ -226,8 +227,13 @@ class SoundEngine(context: Context) : SoundPort {
         .build()
 
     // Speech state is confined to the main looper. Both sources initialize independently.
-    private var clipPaths: MutableSet<String>? = null
+    private var clipPaths: Set<String>? = null
     private var player: MediaPlayer? = null
+    private var nextPlayer: MediaPlayer? = null
+    private var nextPlayerReady: Boolean = false
+    private var waitingForNextPlayer: Boolean = false
+    private var remainingClips: ArrayDeque<String> = ArrayDeque()
+    private var playbackGeneration: Long = 0L
     private var tts: TextToSpeech? = null
     private var ttsReady: Boolean? = null
     private var waitingForSource = false
@@ -374,16 +380,23 @@ class SoundEngine(context: Context) : SoundPort {
 
     private fun speakInternal(request: SpeechRequest) {
         val paths = clipPaths
-        val path = PipSpeech.clipPath(request.text, pipVoice)
-        if (paths != null && path in paths) {
-            playClip(path, request)
-            return
+        when (val plan = PipSpeech.resolvePlan(request.text, paths, pipVoice)) {
+            is SpeechPlan.ClipSequence -> {
+                playClipSequence(plan.paths, request)
+                return
+            }
+            is SpeechPlan.TtsFallback -> {
+                if (paths == null || ttsReady == null) {
+                    waitingForSource = true
+                    pendingSpeech.replace(request)
+                    return
+                }
+                speakWithTts(request)
+            }
         }
-        if (paths == null || ttsReady == null) {
-            waitingForSource = true
-            pendingSpeech.replace(request)
-            return
-        }
+    }
+
+    private fun speakWithTts(request: SpeechRequest) {
         if (ttsReady != true) return
         val engine = tts ?: return
         runCatching { engine.setSpeechRate(request.kind.rate) }
@@ -394,39 +407,173 @@ class SoundEngine(context: Context) : SoundPort {
         if (result != TextToSpeech.SUCCESS) finishSpeechInit(false)
     }
 
-    private fun playClip(path: String, request: SpeechRequest) {
-        // A replaced or muted player can still deliver an already-posted callback.
-        fun fallback() {
+    private fun playClipSequence(paths: List<String>, request: SpeechRequest) {
+        releaseClip()
+        if (paths.isEmpty()) {
+            speakWithTts(request)
+            return
+        }
+        val gen = ++playbackGeneration
+        val queue = ArrayDeque(paths)
+        val firstPath = queue.removeFirst()
+        remainingClips = queue
+
+        // Transient playback errors fall back for this utterance only without blacklisting the clip.
+        fun fallbackToTtsIfCurrent() {
+            if (gen != playbackGeneration) return
             releaseClip()
             if (released.get() || !voiceEnabled) return
-            clipPaths?.remove(path)
-            refreshSpeech()
-            speakInternal(request)
+            speakWithTts(request)
         }
 
-        runCatching {
-            val clip = MediaPlayer()
-            player = clip
-            clip.setAudioAttributes(speechAttributes)
-            clip.setOnPreparedListener {
-                if (player === it && !released.get() && voiceEnabled) {
-                    runCatching { it.start() }.onFailure { fallback() }
+        fun prepareMediaPlayer(
+            path: String,
+            onPrepared: (MediaPlayer) -> Unit,
+            onError: () -> Unit
+        ): MediaPlayer? {
+            var mp: MediaPlayer? = null
+            return runCatching {
+                val created = MediaPlayer()
+                mp = created
+                created.setAudioAttributes(speechAttributes)
+                created.setOnPreparedListener { prepared ->
+                    if (gen != playbackGeneration || released.get() || !voiceEnabled) {
+                        runCatching { prepared.release() }
+                        return@setOnPreparedListener
+                    }
+                    onPrepared(prepared)
+                }
+                created.setOnErrorListener { failed, _, _ ->
+                    if (gen == playbackGeneration) {
+                        onError()
+                    } else {
+                        runCatching { failed.release() }
+                    }
+                    true
+                }
+                assets.openFd(path).use { created.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
+                created.prepareAsync()
+                created
+            }.getOrElse {
+                runCatching { mp?.release() }
+                onError()
+                null
+            }
+        }
+
+        lateinit var preloadNextIfNeeded: () -> Unit
+
+        fun attachCompletion(current: MediaPlayer) {
+            current.setOnCompletionListener { finished ->
+                if (gen != playbackGeneration || player !== finished) {
+                    runCatching { finished.release() }
+                    return@setOnCompletionListener
+                }
+                runCatching { finished.release() }
+                val promoted = nextPlayer
+                if (promoted != null && nextPlayerReady) {
+                    player = promoted
+                    nextPlayer = null
+                    nextPlayerReady = false
+                    waitingForNextPlayer = false
+                    attachCompletion(promoted)
+                    // If promoted wasn't auto-started via setNextMediaPlayer, ensure playback continues.
+                    if (!promoted.isPlaying && !released.get() && voiceEnabled) {
+                        runCatching { promoted.start() }.onFailure { releaseClip() }
+                    }
+                    preloadNextIfNeeded()
+                } else if (promoted != null) {
+                    // Still preparing asynchronously; onPrepared will start it immediately.
+                    player = null
+                    waitingForNextPlayer = true
+                } else if (remainingClips.isNotEmpty()) {
+                    val nextPath = remainingClips.removeFirst()
+                    player = null
+                    val created = prepareMediaPlayer(
+                        path = nextPath,
+                        onPrepared = { prepared ->
+                            player = prepared
+                            attachCompletion(prepared)
+                            runCatching { prepared.start() }.onFailure { releaseClip() }
+                            preloadNextIfNeeded()
+                        },
+                        onError = { releaseClip() }
+                    )
+                    if (created != null) player = created
+                } else {
+                    player = null
                 }
             }
-            clip.setOnCompletionListener { if (player === it) releaseClip() }
-            clip.setOnErrorListener { failed, _, _ ->
-                if (player === failed) fallback()
-                true
+        }
+
+        preloadNextIfNeeded = preload@{
+            if (gen != playbackGeneration || nextPlayer != null || remainingClips.isEmpty()) return@preload
+            val upcomingPath = remainingClips.removeFirst()
+            nextPlayerReady = false
+            val preparedNext = prepareMediaPlayer(
+                path = upcomingPath,
+                onPrepared = { readyNext ->
+                    if (gen != playbackGeneration) {
+                        runCatching { readyNext.release() }
+                        return@prepareMediaPlayer
+                    }
+                    if (waitingForNextPlayer) {
+                        waitingForNextPlayer = false
+                        nextPlayer = null
+                        nextPlayerReady = false
+                        player = readyNext
+                        attachCompletion(readyNext)
+                        runCatching { readyNext.start() }.onFailure { releaseClip() }
+                        preloadNextIfNeeded()
+                    } else {
+                        nextPlayer = readyNext
+                        nextPlayerReady = true
+                        val active = player
+                        if (active != null && active.isPlaying) {
+                            runCatching { active.setNextMediaPlayer(readyNext) }
+                        }
+                    }
+                },
+                onError = {
+                    if (gen == playbackGeneration) {
+                        nextPlayer?.let { runCatching { it.release() } }
+                        nextPlayer = null
+                        nextPlayerReady = false
+                        waitingForNextPlayer = false
+                    }
+                }
+            )
+            if (preparedNext != null) {
+                nextPlayer = preparedNext
             }
-            assets.openFd(path).use { clip.setDataSource(it.fileDescriptor, it.startOffset, it.length) }
-            clip.prepareAsync()
-        }.onFailure { fallback() }
+        }
+
+        val firstPlayer = prepareMediaPlayer(
+            path = firstPath,
+            onPrepared = { readyFirst ->
+                player = readyFirst
+                attachCompletion(readyFirst)
+                runCatching { readyFirst.start() }.onFailure { fallbackToTtsIfCurrent() }
+                preloadNextIfNeeded()
+            },
+            onError = { fallbackToTtsIfCurrent() }
+        )
+        if (firstPlayer != null) {
+            player = firstPlayer
+        }
     }
 
     private fun releaseClip() {
-        val current = player ?: return
+        playbackGeneration++
+        remainingClips.clear()
+        nextPlayerReady = false
+        waitingForNextPlayer = false
+        val current = player
         player = null
-        runCatching { current.release() }
+        val upcoming = nextPlayer
+        nextPlayer = null
+        if (current != null) runCatching { current.release() }
+        if (upcoming != null) runCatching { upcoming.release() }
     }
 
     override fun stopSpeaking() {

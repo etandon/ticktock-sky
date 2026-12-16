@@ -628,8 +628,8 @@ fun ParentCornerSheet(
                     SpeechStatus.STARTING -> "Checking for an offline English voice…"
                     SpeechStatus.UNAVAILABLE -> "Pip’s voice is unavailable offline. You can still play."
                     SpeechStatus.RECORDINGS_ONLY, SpeechStatus.RECORDINGS_NO_PREVIEW ->
-                        "Pip plays recordings. Other lines need an offline English voice."
-                    SpeechStatus.READY -> "Pip uses your chosen recordings and the device voice for other lines."
+                        "Pip speaks with bundled offline recordings. Custom routines need an offline English device voice."
+                    SpeechStatus.READY -> "Pip speaks with your chosen offline voice (device voice for custom routines)."
                 },
                 checked = state.voiceEnabled,
                 onCheckedChange = onSetVoiceEnabled

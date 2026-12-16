@@ -282,11 +282,14 @@ class ClockViewModelTest {
         vm.openParentCorner(true)
         vm.previewVoice()
         val stopsBeforeSwitch = sound.stopSpeakingCalls
+        val spokenBeforeJade = sound.spoken.size
         vm.selectPipVoice(PipVoice.JADE)
         assertTrue(sound.stopSpeakingCalls > stopsBeforeSwitch)
         assertEquals(PipVoice.JADE, vm.uiState.value.pipVoice)
         assertEquals(PipVoice.JADE, sound.pipVoice)
         assertEquals(PipVoice.JADE, repo.load().settings.pipVoice)
+        assertEquals(spokenBeforeJade + 1, sound.spoken.size)
+        assertEquals("It's four fifteen. That's quarter past four.", sound.spoken.last())
 
         vm.setVoiceEnabled(false)
         val spokenBeforeSwitch = sound.spoken.size

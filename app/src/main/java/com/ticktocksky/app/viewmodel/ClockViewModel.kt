@@ -824,7 +824,7 @@ class ClockViewModel(
         val starWord = if (needed == 1) "star" else "stars"
         val message = "Earn $needed more $starWord to unlock $itemName!"
         soundPort.playGentleNudge()
-        soundPort.speak(message, SpeechKind.HINT)
+        soundPort.speak(PipSpeech.LOCKED_TOYBOX_SPEECH, SpeechKind.HINT)
         _uiState.update { it.copy(lockedItemNotice = message) }
         noticeJob?.cancel()
         noticeJob = viewModelScope.launch {
@@ -1012,6 +1012,7 @@ class ClockViewModel(
         _uiState.update { it.copy(pipVoice = voice) }
         soundPort.pipVoice = voice
         persistFromUiAndSchema(_uiState.value)
+        previewVoice()
     }
 
     fun setVoiceEnabled(enabled: Boolean) {

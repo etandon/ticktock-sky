@@ -1,0 +1,7 @@
+{
+  "voice": "darian",
+  "voice_id": "gOupLcAkjEnguROwi4oS",
+  "model_id": "eleven_multilingual_v2",
+  "bitrate_kbps": 64,
+  "clip_count": 332
+}
